@@ -13,7 +13,7 @@ def test_archive_survives_restart_and_preserves_signed_query(tmp_path):
     from qq_link_archive import Store
     store, service = make_service(tmp_path)
     result = service.ingest('alice', 'm1', '留着读 https://Example.COM/a?b=2&a=1&sig=x%2Fy#part')
-    assert result.items[0]['url'] == 'https://example.com/a?b=2&a=1&sig=x%2Fy'
+    assert result.items[0]['url'] == 'https://example.com/a?b=2&a=1&sig=x%2Fy#part'
     reopened = Store(tmp_path / 'archive.sqlite')
     item = reopened.get('alice', result.items[0]['id'])
     assert item['status'] == 'pending'
@@ -54,7 +54,7 @@ def test_chinese_punctuation_multilink_and_limit_are_atomic(tmp_path):
 
 def test_canonicalization_keeps_meaningful_parentheses_query_and_ports(tmp_path):
     from qq_link_archive.urls import normalize_url, extract_urls
-    assert normalize_url('HTTPS://EXAMPLE.COM:443/a?q=x+z&b=&a=1&a=2#x') == 'https://example.com/a?q=x+z&b=&a=1&a=2'
+    assert normalize_url('HTTPS://EXAMPLE.COM:443/a?q=x+z&b=&a=1&a=2#x') == 'https://example.com/a?q=x+z&b=&a=1&a=2#x'
     assert extract_urls('读 (https://example.com/a_(b))。')[0] == 'https://example.com/a_(b)'
     assert normalize_url('https://example.com') == 'https://example.com/'
     assert normalize_url('http://example.com:8080/x') == 'http://example.com:8080/x'

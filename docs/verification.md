@@ -8,7 +8,7 @@
 - 归档保存到独立 SQLite；本次不改旧项目代码，也不写旧项目数据库。
 - 原消息立即保存并回复，网页/AI在独立异步任务中逐条整理；通过 QQ 查询查看结果。
 - 当前官方新旧发送文档的被动回复上限、时间描述有差异，首版最多一条业务回复，并保守使用原消息4分钟内的窗口。
-- 未指定独立 GitHub 仓库：代码只提交新工程本地工作分支，未把它推到旧项目远端。
+- 用户随后确认创建独立私有 GitHub 仓库：`https://github.com/Deng919/qq-link-archive-bot`，已通过创建接口确认 `private=true`；工作分支 `codex/initial-qq-archive`。
 
 ## 分阶段测试
 
@@ -16,9 +16,27 @@
 2. 网页与 AI：17项新增测试先失败，完成后全套23项通过。
 3. QQ API/事件/恢复：10项新增测试先失败，完成后全套33项通过。
 4. CLI/配置/单实例锁：5项新增测试先失败，完成后全套38项通过。
+5. Windows PowerShell 5.1 实际启动测试先复现编码解析失败，启动脚本改用 ASCII 提示后39项通过；中文业务提示仍由 Python 输出。
+6. 实际本地 WebSocket、固定IP/TLS主机名、积压恢复点测试后42项通过。
+7. 独立代码审查发现4项 Important，7个回归用例先全部失败，修复后49项全通过：fragment不再误合并；不截断合法URL末尾字符；慢速响应头受绝对deadline约束；缺失Hello触发关闭重连。
+
+最终测试命令：`D:\CodexTools\python\Scripts\python.exe -m pytest -q --basetemp=D:\Cache\QQLinkArchiveBotTests-20261104`，结果49 passed。独立审查无 Critical/Minor，4项 Important 全部用先失败后通过的回归验证修复。
 
 本机测试解释器：`D:\CodexTools\python\Scripts\python.exe`，版本3.13.9。
 从第二次测试起临时数据库统一放在 `D:\Cache\QQLinkArchiveBotTests-20261104`。
+
+## 安装包与真实网络验证
+
+- 最终 wheel：`D:\Cache\QQLinkArchiveBotBuild-20261104\final\qq_link_archive_bot-0.1.0-py3-none-any.whl`；安装到 `D:\Cache\QQLinkArchiveBotBuild-20261104\final-installed` 后验证从包路径导入，并完成中文备注添加与搜索，未依赖旧聊天项目。
+- 原始系统 DNS 将 `example.com` 解析为 `198.18.0.11`，默认抓取因保留地址规则拒绝；原链接仍成功落库，状态为整理失败。这是当前机器的实际环境限制。
+- 诊断时显式查询公共 DNS 得到公开 IP，再使用产品的 `_request` 固定连接该 IP，保留原主机名的 TLS 校验。此诊断未修改系统或产品的 DNS 设置。
+- 首次真实 TLS 连接发现便携 Python 的默认 CA 配置无法验证目标证书；使用 HTTPX 同款可信 CA 配置后，无须临时覆盖 CA 环境变量，验证得到 HTTP 200、标题 `Example Domain`。
+- 产品默认仍使用系统 DNS，不会自动切换到公共 DNS，不放开私网或保留地址。用户需在自己的代理/DNS规则中让拟抓取的公开域名解析为真实公网地址，之后可重试整理。
+- 没有用关闭 TLS 校验的方式通过测试。
+
+## 审查取舍
+
+本次保持系统DNS与严格地址校验，不默认引入第三方公共解析服务。代价是当前 fake-IP 环境中，网页标题/摘要整理会被拒绝；链接保存、去重、查询、导出不受影响。需要额外解析服务时应作为明确配置能力另行添加。
 
 ## 官方资料
 

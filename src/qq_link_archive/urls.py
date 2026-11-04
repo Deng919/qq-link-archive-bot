@@ -8,9 +8,9 @@ URL_RE = re.compile(r'https?://[^\s<>"\u201c\u201d\u300c\u300d，。；！？、
 def extract_urls(text: str) -> list[str]:
     urls = []
     for match in URL_RE.finditer(text):
-        value = match.group().rstrip('.,;!')
+        value = match.group()
         for left, right in [('(', ')'), ('[', ']'), ('（', '）')]:
-            while value.endswith(right) and value.count(right) > value.count(left):
+            while match.start() > 0 and text[match.start() - 1] == left and value.endswith(right) and value.count(right) > value.count(left):
                 value = value[:-1]
         if value:
             urls.append(value)
@@ -32,7 +32,7 @@ def normalize_url(url: str) -> str:
     # Keep userinfo verbatim as archived text; the downloader rejects it.
     if '@' in p.netloc:
         netloc = p.netloc.rsplit('@', 1)[0] + '@' + netloc
-    return urlunsplit((p.scheme.lower(), netloc, p.path or '/', p.query, ''))
+    return urlunsplit((p.scheme.lower(), netloc, p.path or '/', p.query, p.fragment))
 
 
 def note_without_urls(text: str) -> str:

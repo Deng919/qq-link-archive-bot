@@ -52,7 +52,7 @@ def test_pinned_tls_connects_to_checked_ip_but_verifies_original_hostname(monkey
             hostnames.append(server_hostname)
             return sock
     monkeypatch.setattr(socket, 'create_connection', create)
-    monkeypatch.setattr(ssl, 'create_default_context', lambda: TLS())
+    monkeypatch.setattr(ssl, 'create_default_context', lambda **kwargs: TLS())
     connection = _PinnedHTTPS('example.com', 443, '93.184.216.34', 5)
     connection.connect()
     connection.close()

@@ -11,6 +11,7 @@ import httpx
 import websockets
 
 log = logging.getLogger(__name__)
+HELLO_TIMEOUT = 15
 
 
 class QQError(RuntimeError):
@@ -153,6 +154,11 @@ class Gateway:
     async def session(self, ws):
         heartbeat = None
         try:
+            first = json.loads(await asyncio.wait_for(ws.recv(), HELLO_TIMEOUT))
+            if first.get('op') != 10:
+                raise ConnectionError('网关首个消息不是 Hello')
+            await self.dispatch(ws, first)
+            heartbeat = asyncio.create_task(self.heartbeat(ws, self.interval))
             async for raw in ws:
                 event = json.loads(raw)
                 await self.dispatch(ws, event)
@@ -167,6 +173,7 @@ class Gateway:
                 heartbeat.cancel()
                 with suppress(asyncio.CancelledError):
                     await heartbeat
+            await ws.close()
 
     async def run(self):
         delay = 1

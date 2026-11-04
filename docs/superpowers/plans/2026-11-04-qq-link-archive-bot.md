@@ -33,40 +33,40 @@
 Files: src/qq_link_archive/{__init__,urls,storage,service}.py; tests/test_archive.py.
 Interfaces: Store(path), ArchiveService(store).ingest(owner, message_id, text), Store.list/search/get/export(owner=None).
 
-- [ ] Write tests for five-link limit, signed URLs, durable saves, per-owner isolation, duplicate events and separate-source notes.
-- [ ] Run `python -m pytest tests/test_archive.py -q`; expected missing implementation failure.
-- [ ] Implement URL extraction/validation, SQLite schema, atomic event+link ingestion and query API.
-- [ ] Run full `python -m pytest -q`; expected green, then commit.
+- [x] Write tests for five-link limit, signed URLs, durable saves, per-owner isolation, duplicate events and separate-source notes.
+- [x] Run `python -m pytest tests/test_archive.py -q`; expected missing implementation failure.
+- [x] Implement URL extraction/validation, SQLite schema, atomic event+link ingestion and query API.
+- [x] Run full `python -m pytest -q`; expected green, then commit.
 
 ### Task 2: Safe page enrichment and optional AI
 
 Files: src/qq_link_archive/{fetch,ai}.py; service.py; tests/test_enrichment.py.
 Interfaces: fetch_page(url)->Page; AIEnricher.enrich(title,text)->dict; ArchiveService.enrich_pending(owner=None, limit=5).
 
-- [ ] Write tests for blocked networks/redirects, bounded responses, fetch failure preserving URLs, and invalid model outputs.
-- [ ] Run focused tests; expected failure for absent behavior.
-- [ ] Implement bounded downloader with public DNS validation and pinned connection, HTML extraction, optional schema-validated AI and persistent statuses.
-- [ ] Run full suite; expected green, then commit.
+- [x] Write tests for blocked networks/redirects, bounded responses, fetch failure preserving URLs, and invalid model outputs.
+- [x] Run focused tests; expected failure for absent behavior.
+- [x] Implement bounded downloader with public DNS validation and pinned connection, HTML extraction, optional schema-validated AI and persistent statuses.
+- [x] Run full suite; expected green, then commit.
 
 ### Task 3: QQ protocol, authorization and command handling
 
 Files: src/qq_link_archive/{config,qq,bot}.py; tests/test_qq.py.
 Interfaces: Settings.from_env(), QQClient.token/gateway/reply(), Bot.handle_event(payload), Gateway.run().
 
-- [ ] Write tests covering actual C2C event shapes, pairing, authorization before work, token refresh, passive reply context, retry identity, durable recovery and heartbeat/resume.
-- [ ] Run focused tests; expected missing behavior failure.
-- [ ] Implement bounded event inbox, recoverable processing, QQ queries, safe replies, controlled retry and reconnect.
-- [ ] Run full suite; expected green, then commit.
+- [x] Write tests covering actual C2C event shapes, pairing, authorization before work, token refresh, passive reply context, retry identity, durable recovery and heartbeat/resume.
+- [x] Run focused tests; expected missing behavior failure.
+- [x] Implement bounded event inbox, recoverable processing, QQ queries, safe replies, controlled retry and reconnect.
+- [x] Run full suite; expected green, then commit.
 
 ### Task 4: CLI, operation guide and independent packaging
 
 Files: src/qq_link_archive/{cli,__main__}.py; .env.example; start.ps1; README.md; tests/test_cli.py; docs/verification.md.
 Interfaces: `python -m qq_link_archive {doctor,run,add,list,search,export,retry}` with explicit DB support.
 
-- [ ] Write subprocess CLI tests for add/search/export and configuration errors without leaking secrets.
-- [ ] Run focused tests; expected absent entrypoint failure.
-- [ ] Implement CLI and Chinese setup/security/runtime docs; record factual verification limitations.
-- [ ] Run full suite and build/install verification; request independent code review, fix important findings with RED/GREEN tests, then commit.
+- [x] Write subprocess CLI tests for add/search/export and configuration errors without leaking secrets.
+- [x] Run focused tests; expected absent entrypoint failure.
+- [x] Implement CLI and Chinese setup/security/runtime docs; record factual verification limitations.
+- [x] Run full suite and build/install verification; request independent code review, fix important findings with RED/GREEN tests, then commit.
 
 ## Execution record
 

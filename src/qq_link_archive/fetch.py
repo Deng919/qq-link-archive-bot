@@ -2,12 +2,13 @@
 from dataclasses import dataclass
 import http.client
 import ipaddress
+import io
 import socket
-import ssl
 import time
 from urllib.parse import quote, urljoin, urlsplit
 
 from bs4 import BeautifulSoup
+import httpx
 
 MAX_BYTES = 1024 * 1024
 
@@ -62,22 +63,73 @@ class _PinnedHTTPS(_PinnedHTTP):
     def connect(self):
         super().connect()
         try:
-            self.sock = ssl.create_default_context().wrap_socket(self.sock, server_hostname=self.host)
+            if hasattr(self, 'deadline'):
+                self.sock.settimeout(_remaining(self.deadline))
+            # Use the same trusted CA bundle as the HTTPX API clients. Some
+            # portable Windows Python runtimes have an incomplete system store.
+            self.sock = httpx.create_ssl_context().wrap_socket(self.sock, server_hostname=self.host)
         except BaseException:
             self.close()
             raise
 
 
+def _remaining(deadline):
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError('页面访问超过总时限')
+    return min(8, remaining)
+
+
+class _DeadlineReader(io.RawIOBase):
+    def __init__(self, raw, sock, deadline):
+        self.raw, self.sock, self.deadline = raw, sock, deadline
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        self.sock.settimeout(_remaining(self.deadline))
+        return self.raw.readinto(buffer)
+
+    def close(self):
+        try:
+            self.raw.close()
+        finally:
+            super().close()
+
+
+class _DeadlineSocket:
+    def __init__(self, sock, deadline):
+        self.sock, self.deadline = sock, deadline
+
+    def __getattr__(self, name):
+        return getattr(self.sock, name)
+
+    def sendall(self, data):
+        self.sock.settimeout(_remaining(self.deadline))
+        self.sock.sendall(data)
+
+    def makefile(self, mode):
+        # Use socket.makefile to retain its descriptor reference while HTTPResponse
+        # owns the reader, including when HTTPConnection closes a Connection: close socket.
+        raw = self.sock.makefile(mode, buffering=0)
+        return io.BufferedReader(_DeadlineReader(raw, self.sock, self.deadline))
+
+
 def _request(url, address, deadline):
     p = urlsplit(url)
     host = p.hostname.encode('idna').decode('ascii')
-    timeout = min(8, max(0.1, deadline - time.monotonic()))
+    timeout = _remaining(deadline)
     conn_type = _PinnedHTTPS if p.scheme == 'https' else _PinnedHTTP
     conn = conn_type(host, p.port or (443 if p.scheme == 'https' else 80), address, timeout)
+    conn.deadline = deadline
     path = quote(p.path or '/', safe='/%:@!$&\'()*+,;=-._~')
     if p.query:
         path += '?' + quote(p.query, safe='/%?:@!$&\'()*+,;=-._~[]')
+    response = None
     try:
+        conn.connect()
+        conn.sock = _DeadlineSocket(conn.sock, deadline)
         conn.request('GET', path, headers={'User-Agent': 'QQLinkArchive/0.1', 'Accept-Encoding': 'identity', 'Accept': 'text/html,text/plain'})
         response = conn.getresponse()
         headers = {k.lower(): v for k, v in response.getheaders()}
@@ -100,6 +152,8 @@ def _request(url, address, deadline):
             body.extend(chunk)
         return RawPage(response.status, headers, bytes(body))
     finally:
+        if response:
+            response.close()
         conn.close()
 
 
