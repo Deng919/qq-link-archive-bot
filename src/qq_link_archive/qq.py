@@ -99,12 +99,13 @@ class QQClient:
 
 
 class Gateway:
-    def __init__(self, qq, bot):
+    def __init__(self, qq, bot, on_status=None):
         self.qq, self.bot = qq, bot
         self.sequence = None
         self.session_id = None
         self.interval = 45
         self.acknowledged = True
+        self.on_status = on_status or (lambda state, detail='': None)
 
     async def dispatch(self, ws, event):
         op = event.get('op')
@@ -131,9 +132,12 @@ class Gateway:
             if event.get('t') == 'READY':
                 self.session_id = event['d']['session_id']
                 log.info('QQ 网关鉴权成功')
+                self.on_status('online', '')
             else:
                 # enqueue commits before advancing sequence, including on redelivery.
                 self.bot.enqueue(event)
+                if event.get('t') == 'RESUMED':
+                    self.on_status('online', '')
             if isinstance(event.get('s'), int):
                 self.sequence = event['s']
 
@@ -180,6 +184,7 @@ class Gateway:
         while True:
             started = time.monotonic()
             try:
+                self.on_status('connecting', '')
                 url = await self.qq.gateway()
                 async with websockets.connect(url, open_timeout=15, ping_interval=None, max_size=131072, max_queue=16) as ws:
                     await self.session(ws)
@@ -187,6 +192,9 @@ class Gateway:
                 raise
             except Exception as exc:
                 log.warning('QQ 连接中断 (%s)，即将重试', type(exc).__name__)
+                self.on_status('reconnecting', str(exc) if isinstance(exc, QQError) else type(exc).__name__)
+            else:
+                self.on_status('reconnecting', '连接已关闭，准备重连')
             if time.monotonic() - started > 60:
                 delay = 1
             await asyncio.sleep(delay + random.random())
