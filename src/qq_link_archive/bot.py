@@ -54,11 +54,13 @@ class Bot:
             return False
         content = content.strip()
         authorized = owner in self.allowed or self.store.is_allowed(owner)
-        if not authorized:
+        if content.startswith('绑定 '):
             if len(content) > 256 or not content.startswith('绑定 ') or not self.pairing or not self.pairing.consume(content[3:].strip()):
                 return False
             self.store.allow(owner)
             content = '__paired__'  # never persist the pairing secret
+        elif not authorized:
+            return False
         if not content:
             content = '__missing_url__'
         if len(content) > 12000:

@@ -51,3 +51,17 @@
 
 QQ 鉴权、消息权限、真实 C2C 事件、分享卡片是否暴露网址、实际发送及持续运行稳定性。
 Cockpit 的实际地址、模型与本地接口联调。没有用户配置时，仅使用模拟接口验证请求及格式校验，不宣称已连通真实 Cockpit。
+
+## 桌面版（2026-11-04）
+
+用户批准原生桌面窗口，已实现连接配置、运行与绑定、归档库三页。入口 `D:\Desktop\AI\qq-link-archive-bot\start-desktop.vbs`，共享配置路径为工程 `data\desktop-settings.json`。
+
+- 配置测试：非密钥字段恢复；AppSecret/AI key 不以明文持久化；实际 Windows DPAPI 加解密往返；取消记住后移除密钥；损坏配置安全提示。
+- 后台测试：启动、停止、立即停止、再次启动、防重复 runner、失败状态；一次性绑定命令使用后清除。
+- 真实 Tk 控件测试：密钥遮罩、表单保存、缺失配置阻止启动、真实 SQLite 搜索/详情/复制/完整 JSONL 导出、绑定命令复制和失效、配置与数据库路径冲突、旧搜索结果不会覆盖新关键词、关闭窗口等待自身后台工作完成。
+- 新独立代码审查发现3项 Important：停止时实例锁先于线程退出释放、已授权用户绑定命令未脱敏、旧搜索覆盖。3个回归用例修复前均失败，修复后通过；复审确认3项均解决，无残留 Important。
+- 最终全套：`D:\CodexTools\python\Scripts\python.exe -m pytest -q --basetemp=D:\Cache\QQLinkArchiveBotDesktop-20261104\delivery-tests`，**64 passed in 9.97s**。
+- PyInstaller 6.22.3 成功生成 windowed onedir 包：`D:\Desktop\AI\qq-link-archive-bot\dist\QQLinkArchiveBot\QQLinkArchiveBot.exe`。构建临时文件位于 `D:\Cache\QQLinkArchiveBotDesktop-20261104`。打包后 `--help` 退出码0；实际通过 `cscript.exe //nologo start-desktop.vbs` 启动，核对 EXE 路径及 `--config` 参数。
+- 视觉验收未完成：computer-use 的窗口列表把独立 Python 及独立 EXE 的窗口均标记为 `OpenAI.Codex_2p2nqsd0c76g0!App`。按本机 AGENTS 规则，没有针对这些窗口截图或点击，也没有修改/重启 Codex。进程启动和真实 Tk 控件测试通过，不能据此声称已完成截图检查、真实桌面点击验收或缩放验收。
+
+本次没有真实 QQ 凭据，未验证 QQ 实际收发；没有配置真实 Cockpit 接口。既有 fake-IP 网页抓取限制保持不变。密钥、数据库、测试缓存及二进制包不提交 Git。

@@ -131,3 +131,55 @@ def test_pairing_command_is_hidden_after_consumption(tmp_path):
     assert runtime.pairing_command == ''
     runtime.stop()
     wait_until(lambda: not runtime.running)
+
+
+def test_runtime_holds_instance_lock_until_enrichment_thread_finishes(tmp_path, monkeypatch):
+    import threading
+    from qq_link_archive.cli import instance_lock
+    from qq_link_archive.desktop_runtime import DesktopRuntime
+    from qq_link_archive.service import ArchiveService
+    entered, release, disconnected = threading.Event(), threading.Event(), threading.Event()
+    def slow_enrich(self, *args):
+        entered.set()
+        assert release.wait(4)
+        return 0
+    monkeypatch.setattr(ArchiveService, 'enrich_pending', slow_enrich)
+    class QQ:
+        def __init__(self, *a):
+            pass
+        async def close(self):
+            disconnected.set()
+    class Gateway:
+        def __init__(self, *a, **k):
+            pass
+        async def run(self):
+            await asyncio.Event().wait()
+    runtime = DesktopRuntime(qq_factory=QQ, gateway_factory=Gateway)
+    config = settings(tmp_path)
+    runtime.start(config)
+    try:
+        assert entered.wait(2)
+        runtime.stop()
+        assert disconnected.wait(2)
+        time.sleep(0.1)  # allow coroutine cleanup; worker is still blocked
+        assert runtime.running
+        with pytest.raises(RuntimeError, match='已有机器人实例'):
+            with instance_lock(config.db_path.with_suffix('.run.lock')):
+                pass
+    finally:
+        release.set()
+        wait_until(lambda: not runtime.running)
+
+
+def test_pairing_existing_user_consumes_and_redacts_command(tmp_path):
+    from qq_link_archive import ArchiveService, Store
+    from qq_link_archive.bot import Bot, Pairing
+    store = Store(tmp_path / 'binding.sqlite')
+    store.allow('already-bound')
+    pairing = Pairing('private-pairing-token')
+    bot = Bot(ArchiveService(store), object(), pairing=pairing)
+    payload = {'t': 'C2C_MESSAGE_CREATE', 'd': {'id': 'rebind', 'author': {'user_openid': 'already-bound'}, 'content': '绑定 private-pairing-token'}}
+    assert bot.enqueue(payload)
+    row = store.claim_inbox()
+    assert row['content'] == '__paired__'
+    assert pairing.used

@@ -93,6 +93,8 @@ def parser():
     p = argparse.ArgumentParser(description='QQ 链接归档机器人（独立本地数据库）')
     p.add_argument('--db', type=Path, help='SQLite 数据库路径，也可配置 QQ_ARCHIVE_DB')
     commands = p.add_subparsers(dest='command', required=True)
+    gui = commands.add_parser('gui', help='打开桌面管理窗口')
+    gui.add_argument('--config', type=Path, help='桌面配置路径')
     run = commands.add_parser('run', help='连接 QQ 并接收单聊链接')
     run.add_argument('--pair', action='store_true', help='启用10分钟一次性绑定')
     doctor = commands.add_parser('doctor', help='只读检查配置，不发送消息')
@@ -114,6 +116,9 @@ def parser():
 
 def main(argv=None):
     args = parser().parse_args(argv)
+    if args.command == 'gui':
+        from .desktop import main as desktop_main
+        return desktop_main(['--config', str(args.config)] if args.config else [])
     logging.basicConfig(level=logging.INFO, format='%(levelname)s: %(message)s')
     for name in ('httpx', 'httpcore', 'websockets'):
         logging.getLogger(name).setLevel(logging.WARNING)

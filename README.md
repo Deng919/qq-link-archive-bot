@@ -20,6 +20,22 @@
 
 工程路径：`D:\Desktop\AI\qq-link-archive-bot`。
 
+### 桌面窗口（推荐）
+
+双击工程中的 **`start-desktop.vbs`**，无需输入命令或单独安装 Python。此入口优先使用已生成的 `dist\QQLinkArchiveBot\QQLinkArchiveBot.exe`；没有桌面包时才使用本机 Python。
+
+1. **连接配置**：填写 QQ 开放平台的 AppID、AppSecret，点“测试 QQ 连接”。该测试验证鉴权和网关接口；启动后收到 QQ 的 READY/RESUMED 事件才显示“在线”。
+2. **运行与绑定**：点“启动机器人”，复制绑定命令，在自己的 QQ 中单聊发给机器人。首次绑定成功后直接发送网址即可。后续可取消“启动时生成绑定命令”。
+3. **归档库**：搜索收藏、选中查看详情、复制原网址，或导出全部为 JSONL。QQ 注册、体验号码和权限仍需在官方后台设置，窗口内提供入口。
+
+“保存配置”会保存非密钥字段。默认 AppSecret 和 Cockpit 密钥仅在本次窗口使用；勾选“记住密钥”后，使用当前 Windows 用户的 DPAPI 加密保存。取消勾选并再次保存会移除已保存的加密密钥。运行期间先停止机器人，再修改配置；关闭窗口会等待此窗口启动的后台工作停止。
+
+双击入口的配置文件：`D:\Desktop\AI\qq-link-archive-bot\data\desktop-settings.json`；默认归档库：同目录 `archive.sqlite`。源码与桌面包经该入口使用同一份配置。直接运行 EXE 时，配置默认在 EXE 所在目录的 `data\`，可通过 `--config` 指定。密钥加密文件只适用于对应 Windows 用户，不作为跨机器凭据备份。
+
+Cockpit 摘要为可选项，填写实际基础地址和模型名称后启用。当前机器 fake-IP DNS 对网页整理的限制仍适用，原网址会保存，可在详情中查看失败原因。
+
+### 命令行启动
+
 本机 `D:\CodexTools\python\Scripts\python.exe` 已具备运行依赖，可直接：
 
 ```powershell
@@ -144,3 +160,15 @@ python -m pytest -q
 ```
 
 测试使用临时数据库和模拟 QQ/Cockpit 接口，不向真实 QQ 用户发送消息。验证记录及官方协议资料见 [docs/verification.md](docs/verification.md)。
+
+### 从源码生成 Windows 桌面包
+
+在工程根目录使用装有项目依赖与 PyInstaller 的 Python 运行（本机已安装）：
+
+```powershell
+$buildCache = 'D:\Cache\QQLinkArchiveBotDesktop-20261104'
+New-Item -ItemType Directory -Force -Path $buildCache | Out-Null
+& D:\CodexTools\python\Scripts\python.exe -m PyInstaller --noconfirm --windowed --onedir --name QQLinkArchiveBot --paths src --distpath dist --workpath "$buildCache\build" --specpath $buildCache launch_desktop.pyw
+```
+
+构建产物在 `dist\QQLinkArchiveBot\`，分发时需保留整个目录；EXE 不能单独移出 `_internal` 依赖目录。更新源码后需要重新构建桌面包，双击入口才会运行新版。

@@ -82,7 +82,9 @@ class DesktopRuntime:
 
     def _thread_main(self, settings, pair):
         try:
-            asyncio.run(self._run(settings, pair))
+            # asyncio.run also joins outstanding to_thread enrichment work.
+            with instance_lock(settings.db_path.with_suffix('.run.lock')):
+                asyncio.run(self._run(settings, pair))
         except Exception as exc:
             self._emit('error', safe_error(exc))
         finally:
@@ -109,28 +111,27 @@ class DesktopRuntime:
         if self._stop_requested.is_set():
             self._stop_async.set()
         self._emit('status', 'connecting')
-        with instance_lock(settings.db_path.with_suffix('.run.lock')):
-            service = build_service(settings)
-            qq = self.qq_factory(settings.app_id, settings.app_secret)
-            try:
-                self._bot = Bot(service, qq, allowed=settings.allowed)
-                if pair:
-                    self._new_pairing()
-                elif not settings.allowed:
-                    with service.store.connect() as db:
-                        if db.execute('SELECT 1 FROM allowed_users LIMIT 1').fetchone() is None:
-                            self._emit('error', '首次使用请勾选启动时生成绑定命令')
-                            return
-                def on_status(state, detail=''):
-                    self._emit('status', state)
-                    if detail:
-                        self._emit('log', detail)
-                async with asyncio.TaskGroup() as group:
-                    tasks = [group.create_task(coro) for coro in (
-                        self.gateway_factory(qq, self._bot, on_status=on_status).run(),
-                        self._bot.worker(), self._bot.enrich_worker(), self._watch_pairing())]
-                    await self._stop_async.wait()
-                    for task in tasks:
-                        task.cancel()
-            finally:
-                await qq.close()
+        service = build_service(settings)
+        qq = self.qq_factory(settings.app_id, settings.app_secret)
+        try:
+            self._bot = Bot(service, qq, allowed=settings.allowed)
+            if pair:
+                self._new_pairing()
+            elif not settings.allowed:
+                with service.store.connect() as db:
+                    if db.execute('SELECT 1 FROM allowed_users LIMIT 1').fetchone() is None:
+                        self._emit('error', '首次使用请勾选启动时生成绑定命令')
+                        return
+            def on_status(state, detail=''):
+                self._emit('status', state)
+                if detail:
+                    self._emit('log', detail)
+            async with asyncio.TaskGroup() as group:
+                tasks = [group.create_task(coro) for coro in (
+                    self.gateway_factory(qq, self._bot, on_status=on_status).run(),
+                    self._bot.worker(), self._bot.enrich_worker(), self._watch_pairing())]
+                await self._stop_async.wait()
+                for task in tasks:
+                    task.cancel()
+        finally:
+            await qq.close()

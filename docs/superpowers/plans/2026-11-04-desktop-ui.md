@@ -32,25 +32,25 @@
 Files: desktop_config.py, desktop_runtime.py, qq.py, tests/test_desktop_runtime.py.
 Interfaces: load_preferences(path)->(Settings,bool); save_preferences(path,settings,remember); DesktopRuntime.start/stop/drain; Gateway optional status callback.
 
-- [ ] Write and run failing tests for persistence, Windows protected secrets, stop/cancel/start, readiness and failed connection reporting.
-- [ ] Implement minimal protected configuration and background lifecycle with bounded UI event queue.
-- [ ] Run full suite and commit verified component.
+- [x] Write and run failing tests for persistence, Windows protected secrets, stop/cancel/start, readiness and failed connection reporting.
+- [x] Implement minimal protected configuration and background lifecycle with bounded UI event queue.
+- [x] Run full suite and commit verified component (3362db0).
 
 ### Task 2: Tk interface and double-click launcher
 
 Files: desktop.py, CLI gui entry, launch_desktop.pyw, start-desktop.vbs, tests/test_desktop_ui.py.
 Interfaces: DesktopApp(root,config_path); three views; main(argv=None).
 
-- [ ] Write tests invoking real Tk controls against isolated data: validation, remembered secrets, copy binding command, search/detail/export and close while stopping.
-- [ ] Run tests to observe missing implementation.
-- [ ] Build responsive native window with queued background work, masked fields, useful blank/error states and reliable shutdown.
-- [ ] Test actual window with computer-use skill and exercise important controls without real QQ traffic.
+- [x] Write tests invoking real Tk controls against isolated data: validation, remembered secrets, copy binding command, search/detail/export and close while stopping.
+- [x] Run tests to observe missing implementation.
+- [x] Build responsive native window with queued background work, masked fields, useful blank/error states and reliable shutdown.
+- [ ] Test actual window with computer-use skill and exercise important controls without real QQ traffic. Blocked: tool attributes standalone EXE to Codex; local AGENTS forbids targeting it. Real Tk controls are covered by automated tests; visual click/resize acceptance remains pending.
 
 ### Task 3: Package, review and delivery
 
 Files: README.md, docs/verification.md, optional package entry.
 
-- [ ] Build a windowed bundle with PyInstaller into dist/QQLinkArchiveBot, temp work in D:\Cache.
-- [ ] Run bundle with isolated config and visually verify startup.
-- [ ] Request fresh code review, fix Important findings via regression tests, run full suite and verify build/launch.
-- [ ] Commit, push work branch and compare remote SHA; report clickable startup entry and remaining QQ-account setup.
+- [x] Build a windowed bundle with PyInstaller into dist/QQLinkArchiveBot, temp work in D:\Cache.
+- [ ] Run bundle with isolated config and visually verify startup. Bundle and VBS process startup verified; visual verification blocked as above.
+- [x] Request fresh code review, fix Important findings via regression tests, run full suite and verify build/launch. Final 64 tests pass; 3 Important fixed and re-reviewed.
+- Delivery gate: commit, push work branch and compare remote SHA; record final commit/sync result in the delivery reply, with clickable startup entry and remaining QQ-account setup.
