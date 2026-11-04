@@ -28,3 +28,20 @@ class ArchiveService:
         pairs = [(url, normalize_url(url)) for url in raw]
         items, duplicate = self.store.save(owner, message_id, note_without_urls(text), pairs)
         return IngestResult(items, duplicate)
+
+    def enrich_pending(self, owner: str | None = None, limit: int = 5) -> int:
+        from .fetch import fetch_page
+        processed = 0
+        for item in self.store.pending(owner, max(1, min(limit, 20))):
+            title = ''
+            try:
+                page = (self.fetcher or fetch_page)(item['original_url'])
+                title = page.title
+                data = self.ai.enrich(title, page.text) if self.ai else {'summary': page.text[:300], 'tags': []}
+                self.store.update(item['id'], title=title, summary=data['summary'], tags=data['tags'])
+            except Exception as exc:
+                # Persist a safe diagnostic, never raw endpoint errors or signed URLs.
+                phase = 'AI 整理' if title and self.ai else '页面整理'
+                self.store.update(item['id'], title=title, status='failed', error=f'{phase}失败 ({type(exc).__name__})')
+            processed += 1
+        return processed
