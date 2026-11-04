@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "qq-link-archive-bot"
+version = "0.1.0"
+description = "Independent QQ link archive bot with a reusable Python core"
+requires-python = ">=3.11"
+dependencies = ["httpx>=0.28,<0.29", "websockets>=14,<18", "beautifulsoup4>=4.12,<5"]
+
+[project.optional-dependencies]
+test = ["pytest>=8,<10"]
+
+[project.scripts]
+qq-link-archive = "qq_link_archive.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
