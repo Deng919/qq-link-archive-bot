@@ -30,6 +30,13 @@ class Store:
                     message_id INTEGER NOT NULL REFERENCES messages(id),
                     PRIMARY KEY(link_id,message_id)
                 );
+                CREATE TABLE IF NOT EXISTS allowed_users (openid TEXT PRIMARY KEY);
+                CREATE TABLE IF NOT EXISTS inbox (
+                    id INTEGER PRIMARY KEY, owner TEXT NOT NULL, msg_id TEXT NOT NULL,
+                    content TEXT NOT NULL, received_at REAL NOT NULL,
+                    state TEXT NOT NULL DEFAULT 'queued', reply TEXT NOT NULL DEFAULT '',
+                    reply_state TEXT NOT NULL DEFAULT 'pending', UNIQUE(owner,msg_id)
+                );
             ''')
 
     @contextmanager
@@ -109,3 +116,41 @@ class Store:
     def retry(self, owner=None):
         with self.connect() as db:
             return db.execute("UPDATE links SET status='pending',error='' WHERE status='failed' AND (? IS NULL OR owner=?)", (owner, owner)).rowcount
+
+    def is_allowed(self, owner):
+        with self.connect() as db:
+            return db.execute('SELECT 1 FROM allowed_users WHERE openid=?', (owner,)).fetchone() is not None
+
+    def allow(self, owner):
+        with self.connect() as db:
+            db.execute('INSERT OR IGNORE INTO allowed_users VALUES(?)', (owner,))
+
+    def recover_inbox(self):
+        with self.connect() as db:
+            return db.execute("UPDATE inbox SET state='queued' WHERE state IN ('working','failed')").rowcount
+
+    def enqueue(self, owner, msg_id, content, received_at):
+        with self.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            if db.execute('SELECT 1 FROM inbox WHERE owner=? AND msg_id=?', (owner, msg_id)).fetchone():
+                return False
+            if db.execute("SELECT count(*) FROM inbox WHERE state IN ('queued','working')").fetchone()[0] >= 200:
+                raise OverflowError('归档消息积压，稍后恢复连接')
+            db.execute('INSERT INTO inbox(owner,msg_id,content,received_at) VALUES(?,?,?,?)', (owner, msg_id, content, received_at))
+            return True
+
+    def claim_inbox(self):
+        with self.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            row = db.execute("SELECT * FROM inbox WHERE state='queued' ORDER BY id LIMIT 1").fetchone()
+            if row:
+                db.execute("UPDATE inbox SET state='working' WHERE id=?", (row['id'],))
+            return dict(row) if row else None
+
+    def prepare_reply(self, row_id, reply):
+        with self.connect() as db:
+            db.execute('UPDATE inbox SET reply=? WHERE id=?', (reply, row_id))
+
+    def finish_inbox(self, row_id, state, reply_state):
+        with self.connect() as db:
+            db.execute('UPDATE inbox SET state=?,reply_state=? WHERE id=?', (state, reply_state, row_id))
