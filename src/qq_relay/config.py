@@ -24,8 +24,8 @@ class Settings:
     def validate(self, qq=True):
         if qq and (not self.app_id or not self.app_secret):
             raise ValueError('请填写 QQ AppID 和 AppSecret')
-        if len(self.api_key) < 24:
-            raise ValueError('本机 API 密钥至少24字符')
+        if not isinstance(self.api_key, str) or not 24 <= len(self.api_key) <= 256 or any(not 33 <= ord(c) <= 126 for c in self.api_key):
+            raise ValueError('本机 API 密钥需为24至256个可见ASCII字符，不能包含空格或换行')
         if not 0 <= self.port <= 65535:
             raise ValueError('API 端口应在0至65535之间')
         if not 1 <= self.retention_days <= 365 or not 1 <= self.reply_seconds <= 3600:

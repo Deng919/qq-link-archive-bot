@@ -1,6 +1,6 @@
 # 本机 API v1
 
-基址 `http://127.0.0.1:17860`。所有请求均需 `Authorization: Bearer <api_key>`，包括状态、文件、未知路由。不接受 Origin，Host 仅允许127.0.0.1或localhost。密钥不要放进URL。
+基址 `http://127.0.0.1:17860`。所有请求均需 `Authorization: Bearer <api_key>`，包括状态、文件、未知路由。不接受 Origin，Host 仅允许127.0.0.1或localhost。密钥需为24至256个可见ASCII字符，不包含空格/换行；不要放进URL。
 
 ## 收取事件
 
@@ -82,7 +82,7 @@ QQ发送使用官方upload_prepare → HTTPS PUT分片 → upload_part_finish �
 
 绑定命令 `/relay-bind <一次性码>` 10分钟有效，属于内部控制消息；其他业务命令原样交付。未允许用户的消息不交付。配置允许列表可以移除，通过绑定加入的用户持久保存在传输库中。
 
-默认事件128MiB、文件总缓存1GiB、保留7天；发送与文件元数据各限2000条，等待发送200条。文件在传输或在途发送引用时延后清理。过期文件元数据额外保留一个周期，之后404。维护每60秒执行。普通事件容量满返回507且不推进恢复点；文件配额不足仍交付原始事件，附件标记failed。
+默认事件128MiB、文件总缓存1GiB、保留7天；发送与文件元数据各限2000条，等待发送200条。文件在传输或在途发送引用时延后清理。过期文件删除失败（例如Windows上仍在HTTP下载）会在后续维护重试，实际删除前继续占用配额，不中断服务。元数据额外保留一个周期，并在实际清除文件后删除，之后404。维护每60秒执行。普通事件容量满返回507且不推进恢复点；文件配额不足仍交付原始事件，附件标记failed。
 
 主要错误：401 unauthorized；403 origin_forbidden/target_not_allowed；400 invalid_request/unsupported_message_type/reply_context_required；409 idempotency_conflict/reply_expired/file_not_ready；410 cursor_expired/file_expired；413 file_too_large/request_too_large；503 send_queue_full；507 event_capacity_exceeded/file_quota_exceeded/file_records_full/send_records_full。
 

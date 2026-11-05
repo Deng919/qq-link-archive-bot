@@ -4,7 +4,7 @@
 
 ## 桌面使用
 
-1. 双击 `start-desktop.vbs`，优先打开 `dist/QQMessageRelay/QQMessageRelay.exe`，没有新版包时使用源码。
+1. 双击 `start-desktop.vbs`，优先打开 `dist/0.2.1/QQMessageRelay/QQMessageRelay.exe`，没有新版包时使用源码。版本目录避免覆盖仍在运行的旧程序。
 2. “连接配置”填写官方机器人的 AppID / AppSecret。默认 API 地址 `http://127.0.0.1:17860`，密钥自动生成。
 3. 保存并启动，在“运行状态”分别检查 **API 地址** 与 **QQ 在线状态**。端口占用时修改端口后重启。
 4. 复制绑定命令，在机器人 QQ 单聊中发送。绑定码10分钟内一次有效，不进入事件库。也可直接配置允许用户的 OpenID。

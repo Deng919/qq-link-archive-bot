@@ -2,9 +2,32 @@
 
 日期：2026-11-05。工程：`D:\Desktop\AI\qq-link-archive-bot`。Python：`D:\CodexTools\python\Scripts\python.exe`。用户已批准纯中转修订方案。
 
-## 已验证
+## 本轮复查：0.2.1
 
-最终命令：
+用户要求再次检查后的结果：**47 passed in 16.84s**，独立代码复核无遗留Critical/Important。本轮先复跑41项基线全部通过，再通过额外的并发实验发现并修复以下问题：
+
+| 问题 | 修正及验证 |
+|---|---|
+| 保留期清理与游标读取交错，可能静默跨过缺口 | 水位与事件列表使用同一SQLite读快照；真实双线程回归用例通过 |
+| pending附件过期后仍下载，产生配额外残留文件 | 条件事务领取pending→downloading，领取失败不访问网络；过期选择回归通过 |
+| Windows正在HTTP下载的文件无法删除，异常使整个中转停止 | 按文件延后重试；物理文件删除前保留配额；真实Windows句柄锁和本机HTTP慢读复测通过 |
+| 手工API密钥包含中文、换行或超长字符，保存后无法用于HTTP鉴权 | 限制24至256个可见ASCII字符；3个输入回归用例通过 |
+
+全量测试命令：
+
+```powershell
+& 'D:\CodexTools\python\Scripts\python.exe' -m pytest -q --basetemp=D:\Cache\QQMessageRelay-20261105\recheck-fixes-all
+```
+
+真实HTTP慢读实验：`recheck-review/http_open_handle_probe.py`返回HTTP200；文件占用期间记录`Cache cleanup deferred (PermissionError)`，清理调用正常返回。关闭占用句柄后再次清理会删除文件并释放配额，已由回归测试验证。
+
+0.2.1构建脚本退出0，产物为`D:\Desktop\AI\qq-link-archive-bot\dist\0.2.1\QQMessageRelay\QQMessageRelay.exe`，`--help`退出0。SHA256：`2DE7D1C8A72406D1C211513FF4A621F9875E579BCCBC84E3AC075123BAAEEC47`。Analysis清单仅含新中转包，没有旧归档包。`start-desktop.vbs`已指向0.2.1；版本目录保留正在运行的上一版程序，不原地覆盖它。
+
+本轮日志及假数据均在`D:\Cache\QQMessageRelay-20261105`，包括`recheck-build.log`、`recheck-review/`。没有读取真实凭据或聊天数据，没有向真实QQ发送测试消息，也没有操作工具误归属Codex的窗口。真实QQ联调及视觉验收仍见本文末尾待验收清单。
+
+## 首轮验证
+
+首轮命令：
 
 ```powershell
 & 'D:\CodexTools\python\Scripts\python.exe' -m pytest -q --basetemp=D:\Cache\QQMessageRelay-20261105\final-pytest

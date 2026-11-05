@@ -119,7 +119,7 @@ class Store:
                         continue
                     size = item.get('size')
                     size = size if type(size) is int and size > 0 else self.file_limit
-                    total_files = db.execute("SELECT COALESCE(sum(size),0) FROM files WHERE state IN ('pending','downloading','uploading','ready')").fetchone()[0]
+                    total_files = db.execute("SELECT COALESCE(sum(size),0) FROM files WHERE state IN ('pending','downloading','uploading','ready','expired')").fetchone()[0]
                     error = 'file_too_large' if size > self.file_limit else ('file_quota_exceeded' if total_files + size > self.file_quota else '')
                     fid = uuid.uuid4().hex
                     db.execute('INSERT INTO files(id,name,mime,size,url,state,error,created) VALUES(?,?,?,?,?,?,?,?)',
@@ -139,6 +139,8 @@ class Store:
 
     def events(self, after=0, limit=100):
         with self.connect() as db:
+            # The watermark and rows must describe the same retention snapshot.
+            db.execute('BEGIN')
             floor = self._get(db, 'floor', 0)
             if after < floor:
                 raise RelayError('cursor_expired', 410, oldest_cursor=floor)
@@ -243,7 +245,7 @@ class Store:
             db.execute('BEGIN IMMEDIATE')
             if db.execute('SELECT count(*) FROM files').fetchone()[0] >= 2000:
                 raise RelayError('file_records_full', 507)
-            total = db.execute("SELECT COALESCE(sum(size),0) FROM files WHERE state IN ('pending','downloading','uploading','ready')").fetchone()[0]
+            total = db.execute("SELECT COALESCE(sum(size),0) FROM files WHERE state IN ('pending','downloading','uploading','ready','expired')").fetchone()[0]
             if size < 0 or total + size > self.file_quota:
                 raise RelayError('file_quota_exceeded', 507)
             fid = uuid.uuid4().hex
@@ -263,6 +265,13 @@ class Store:
         with self.connect() as db:
             return [self._file(r) for r in db.execute("SELECT * FROM files WHERE state='pending' ORDER BY created LIMIT 1")]
 
+    def claim_file(self, fid):
+        with self.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            claimed = db.execute("UPDATE files SET state='downloading' WHERE id=? AND state='pending'", (fid,)).rowcount
+            if claimed:
+                return self._file(db.execute('SELECT * FROM files WHERE id=?', (fid,)).fetchone())
+
     def cleanup(self, now=None):
         cutoff = (time.time() if now is None else now) - self.retention
         with self.connect() as db:
@@ -274,9 +283,14 @@ class Store:
             protected = {json.loads(r[0]).get('file_id') for r in db.execute("SELECT body FROM outgoing WHERE state IN ('queued','sending')")}
             files = [r[0] for r in db.execute("SELECT id FROM files WHERE created<? AND state NOT IN ('expired','downloading','uploading')", (cutoff,)) if r[0] not in protected]
             db.executemany("UPDATE files SET state='expired',url='' WHERE id=?", [(fid,) for fid in files])
-            db.execute("DELETE FROM files WHERE state='expired' AND created<?", (cutoff-self.retention,))
             db.execute("DELETE FROM outgoing WHERE created<? AND state NOT IN ('queued','sending')", (cutoff,))
-            return files
+            # Expired rows remain retryable until their physical bytes are removed.
+            return [r[0] for r in db.execute("SELECT id FROM files WHERE state='expired'")]
+
+    def release_files(self, ids):
+        with self.connect() as db:
+            db.executemany("UPDATE files SET size=0 WHERE id=? AND state='expired'", [(fid,) for fid in ids])
+            db.executemany("DELETE FROM files WHERE id=? AND state='expired' AND created<?", [(fid, time.time()-2*self.retention) for fid in ids])
 
     def status(self):
         with self.connect() as db:

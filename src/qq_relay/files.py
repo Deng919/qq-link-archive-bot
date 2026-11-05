@@ -1,7 +1,10 @@
 import re
+import logging
 from pathlib import Path
 from .network import download
 from .store import RelayError
+
+log = logging.getLogger(__name__)
 
 
 class Files:
@@ -19,10 +22,11 @@ class Files:
         return path
 
     def fetch(self, row):
+        row = self.store.claim_file(row['file_id'])
+        if row is None: return
         fid = row['file_id']
         part, target = self.path(fid, '.part'), self.path(fid)
         try:
-            self.store.finish_file(fid, 'downloading')
             download(row['url'], part, min(row['size'], self.settings.file_limit))
             size = part.stat().st_size
             if size > min(row['size'], self.settings.file_limit):
@@ -57,6 +61,14 @@ class Files:
             if not keep: path.unlink(missing_ok=True)
 
     def cleanup(self):
+        deleted = []
         for fid in self.store.cleanup():
-            self.path(fid).unlink(missing_ok=True)
-            self.path(fid, '.part').unlink(missing_ok=True)
+            try:
+                self.path(fid).unlink(missing_ok=True)
+                self.path(fid, '.part').unlink(missing_ok=True)
+                deleted.append(fid)
+            except OSError as exc:
+                # Windows readers may hold the file open. Keep its quota until
+                # a later maintenance pass can actually remove the bytes.
+                log.warning('Cache cleanup deferred (%s)', type(exc).__name__)
+        self.store.release_files(deleted)

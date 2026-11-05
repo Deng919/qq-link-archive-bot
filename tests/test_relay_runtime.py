@@ -125,3 +125,9 @@ def test_cli_old_credentials_without_saved_api_key_fail_before_connecting(tmp_pa
     save_preferences(path,config,True)
     assert main(['--config',str(path),'run']) == 0 and connected == [config.api_key]
 
+
+@pytest.mark.parametrize('key', ['汉'*24, 'a'*24+'\n', 'a'*8192], ids=['non-ascii','newline','too-long'])
+def test_config_rejects_api_keys_that_cannot_be_used_in_http_headers(tmp_path, key):
+    with pytest.raises(ValueError):
+        Settings(tmp_path,api_key=key).validate(qq=False)
+
