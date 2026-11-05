@@ -79,7 +79,7 @@ Files: examples/echo.py, examples/files.py, README.md, docs/api.md, docs/verific
 - [x] Document complete requests/responses, limits/expiry, migration, failure modes and double-click use.
 - [x] Build windowed QQMessageRelay EXE into project dist; run help and launcher checks. Use computer-use only if it identifies app safely.
 - [x] Request fresh code review, fix Important findings with regression tests, run full suite and verify artifact.
-- [ ] Commit/push work branch; compare remote SHA. Final delivery step; source tests/build/review are complete, see docs/verification.md.
+- [x] Commit/push work branch; compare remote SHA. Verified remote code commit 62f858e9abd6b1ba4e2b93661ff268507a305a55 on codex/initial-qq-archive; see docs/verification.md.
 
 ## Verification checkpoint — 2026-11-05
 
