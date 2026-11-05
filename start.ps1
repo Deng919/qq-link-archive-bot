@@ -14,7 +14,7 @@ try {
     $env:PYTHONPATH = (Join-Path $PSScriptRoot 'src')
     $env:PYTHONUTF8 = '1'
     if ($Doctor) {
-        & $Python -m qq_link_archive doctor
+        & $Python -m qq_relay doctor
     } else {
         if (-not $env:QQ_BOT_APP_ID) { $env:QQ_BOT_APP_ID = Read-Host 'QQ bot AppID' }
         if (-not $env:QQ_BOT_APP_SECRET) {
@@ -23,8 +23,8 @@ try {
             try { $env:QQ_BOT_APP_SECRET = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($secretPointer) }
             finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($secretPointer) }
         }
-        if ($Pair) { & $Python -m qq_link_archive run --pair }
-        else { & $Python -m qq_link_archive run }
+        if ($Pair) { & $Python -m qq_relay run --pair }
+        else { & $Python -m qq_relay run }
     }
     $resultCode = $LASTEXITCODE
 } finally {

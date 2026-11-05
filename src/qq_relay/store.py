@@ -17,11 +17,12 @@ def encode(value):
 
 
 class Store:
-    def __init__(self, path, *, event_bytes=128*1024*1024, file_quota=1024**3, retention_days=7):
+    def __init__(self, path, *, event_bytes=128*1024*1024, file_quota=1024**3, retention_days=7, file_limit=200*1024*1024):
         import sqlite3
         self.path = Path(path).resolve()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.event_bytes, self.file_quota, self.retention = event_bytes, file_quota, retention_days*86400
+        self.file_limit = file_limit
         with self.connect() as db:
             db.execute('PRAGMA journal_mode=WAL')
             db.executescript('''
@@ -32,11 +33,15 @@ class Store:
                 CREATE TABLE IF NOT EXISTS outgoing(id TEXT PRIMARY KEY, ikey TEXT UNIQUE NOT NULL,
                     body TEXT NOT NULL, target TEXT NOT NULL, reply_id TEXT NOT NULL, seq INTEGER NOT NULL,
                     state TEXT NOT NULL DEFAULT 'queued', result TEXT NOT NULL DEFAULT '{}',
-                    error TEXT NOT NULL DEFAULT '', created REAL NOT NULL);
+                    error TEXT NOT NULL DEFAULT '', created REAL NOT NULL, expires REAL NOT NULL DEFAULT 0);
                 CREATE TABLE IF NOT EXISTS files(id TEXT PRIMARY KEY, name TEXT NOT NULL, mime TEXT NOT NULL,
                     size INTEGER NOT NULL, url TEXT NOT NULL DEFAULT '', state TEXT NOT NULL,
                     error TEXT NOT NULL DEFAULT '', created REAL NOT NULL);
             ''')
+            if 'expires' not in [r[1] for r in db.execute('PRAGMA table_info(outgoing)')]:
+                db.execute('ALTER TABLE outgoing ADD COLUMN expires REAL NOT NULL DEFAULT 0')
+            if 'source' not in [r[1] for r in db.execute('PRAGMA table_info(allowed_users)')]:
+                db.execute("ALTER TABLE allowed_users ADD COLUMN source TEXT NOT NULL DEFAULT 'paired'")
 
     @contextmanager
     def connect(self):
@@ -73,20 +78,46 @@ class Store:
 
     def ingest(self, account, event, session_id, sequence):
         d = event['d']
-        ext = d.get('message_scene', {}).get('ext', [])
+        scene = d.get('message_scene')
+        ext = scene.get('ext', []) if isinstance(scene, dict) else []
+        if not isinstance(ext, list): ext = []
         idx = next((v for v in ext if isinstance(v, str) and v.startswith('msg_idx=')), '')
         owner = d['author']['user_openid']
         identity = encode([account, owner, d['id'], idx])
-        payload = encode({'platform': 'qq', 'account': account, 'scene': 'c2c',
+        attachments = d.get('attachments')
+        attachments = attachments if isinstance(attachments, list) else []
+        now = time.time()
+        value = {'platform': 'qq', 'account': account, 'scene': 'c2c',
             'sender': owner, 'message_id': d['id'], 'timestamp': d.get('timestamp'),
-            'content': d.get('content', ''), 'attachments': d.get('attachments', []),
-            'raw': event})
-        size = len(payload.encode('utf-8'))
+            'received_at': now, 'content': d.get('content', ''), 'attachments': [], 'raw': event}
         with self.connect() as db:
             db.execute('BEGIN IMMEDIATE')
             if db.execute('SELECT id FROM events WHERE dedup=?', (identity,)).fetchone():
                 self._set(db, 'checkpoint', [session_id, sequence])
                 return None
+            for item in attachments:
+                if not isinstance(item, dict):
+                    value['attachments'].append(item)
+                    continue
+                item = dict(item)
+                url = item.get('url')
+                if isinstance(url, str) and url:
+                    if db.execute('SELECT count(*) FROM files').fetchone()[0] >= 2000:
+                        item['transfer_error'] = 'file_records_full'
+                        value['attachments'].append(item)
+                        continue
+                    size = item.get('size')
+                    size = size if type(size) is int and size > 0 else self.file_limit
+                    total_files = db.execute("SELECT COALESCE(sum(size),0) FROM files WHERE state IN ('pending','downloading','uploading','ready')").fetchone()[0]
+                    error = 'file_too_large' if size > self.file_limit else ('file_quota_exceeded' if total_files + size > self.file_quota else '')
+                    fid = uuid.uuid4().hex
+                    db.execute('INSERT INTO files(id,name,mime,size,url,state,error,created) VALUES(?,?,?,?,?,?,?,?)',
+                        (fid, str(item.get('filename', 'attachment'))[:256], str(item.get('content_type', 'application/octet-stream'))[:128],
+                         size, url, 'failed' if error else 'pending', error, now))
+                    item['file_id'] = fid
+                value['attachments'].append(item)
+            payload = encode(value)
+            size = len(payload.encode('utf-8'))
             total = db.execute('SELECT COALESCE(sum(size),0) FROM events').fetchone()[0]
             if total + size > self.event_bytes:
                 raise RelayError('event_capacity_exceeded', 507)
@@ -118,7 +149,12 @@ class Store:
 
     def allow(self, owner):
         with self.connect() as db:
-            db.execute('INSERT OR IGNORE INTO allowed_users VALUES(?)', (owner,))
+            db.execute("INSERT OR REPLACE INTO allowed_users(owner,source) VALUES(?,'paired')", (owner,))
+
+    def set_configured_allowed(self, owners):
+        with self.connect() as db:
+            db.execute("DELETE FROM allowed_users WHERE source='configured'")
+            db.executemany("INSERT OR IGNORE INTO allowed_users(owner,source) VALUES(?,'configured')", [(o,) for o in owners])
 
     def is_allowed(self, owner):
         with self.connect() as db:
@@ -130,9 +166,9 @@ class Store:
             raise RelayError('request_not_found', 404)
         return {'request_id': row['id'], 'state': row['state'], 'body': json.loads(row['body']),
                 'target': row['target'], 'reply_id': row['reply_id'], 'msg_seq': row['seq'],
-                'result': json.loads(row['result']), 'error': row['error'], 'created': row['created']}
+                'result': json.loads(row['result']), 'error': row['error'], 'created': row['created'], 'expires': row['expires']}
 
-    def enqueue_message(self, key, body, target, reply_id):
+    def enqueue_message(self, key, body, target, reply_id, expires=0):
         text = encode(body)
         with self.connect() as db:
             db.execute('BEGIN IMMEDIATE')
@@ -143,18 +179,27 @@ class Store:
                 return self._message(old)
             if db.execute("SELECT count(*) FROM outgoing WHERE state IN ('queued','sending')").fetchone()[0] >= 200:
                 raise RelayError('send_queue_full', 503)
+            if db.execute('SELECT count(*) FROM outgoing').fetchone()[0] >= 2000:
+                raise RelayError('send_records_full', 507)
             seq = 0
             if reply_id:
                 seq = db.execute('SELECT COALESCE(max(seq),0)+1 FROM outgoing WHERE target=? AND reply_id=?',
                                  (target, reply_id)).fetchone()[0]
             rid = uuid.uuid4().hex
-            db.execute('INSERT INTO outgoing(id,ikey,body,target,reply_id,seq,created) VALUES(?,?,?,?,?,?,?)',
-                       (rid, key, text, target, reply_id, seq, time.time()))
+            db.execute('INSERT INTO outgoing(id,ikey,body,target,reply_id,seq,created,expires) VALUES(?,?,?,?,?,?,?,?)',
+                       (rid, key, text, target, reply_id, seq, time.time(), expires))
             return self._message(db.execute('SELECT * FROM outgoing WHERE id=?', (rid,)).fetchone())
 
     def message(self, request_id):
         with self.connect() as db:
             return self._message(db.execute('SELECT * FROM outgoing WHERE id=?', (request_id,)).fetchone())
+
+    def message_by_key(self, key, body):
+        with self.connect() as db:
+            row = db.execute('SELECT * FROM outgoing WHERE ikey=?', (key,)).fetchone()
+            if row and row['body'] != encode(body):
+                raise RelayError('idempotency_conflict', 409)
+            return self._message(row) if row else None
 
     def claim_message(self):
         with self.connect() as db:
@@ -172,6 +217,7 @@ class Store:
         with self.connect() as db:
             db.execute("UPDATE outgoing SET state='unknown',error='interrupted_send' WHERE state='sending'")
             db.execute("UPDATE files SET state='failed',error='interrupted_transfer' WHERE state='uploading'")
+            db.execute("UPDATE files SET state='pending' WHERE state='downloading'")
 
     @staticmethod
     def _file(row):
@@ -184,7 +230,9 @@ class Store:
     def add_file(self, name, size, mime, *, url='', state='pending'):
         with self.connect() as db:
             db.execute('BEGIN IMMEDIATE')
-            total = db.execute("SELECT COALESCE(sum(size),0) FROM files WHERE state IN ('pending','uploading','ready')").fetchone()[0]
+            if db.execute('SELECT count(*) FROM files').fetchone()[0] >= 2000:
+                raise RelayError('file_records_full', 507)
+            total = db.execute("SELECT COALESCE(sum(size),0) FROM files WHERE state IN ('pending','downloading','uploading','ready')").fetchone()[0]
             if size < 0 or total + size > self.file_quota:
                 raise RelayError('file_quota_exceeded', 507)
             fid = uuid.uuid4().hex
@@ -198,7 +246,7 @@ class Store:
 
     def finish_file(self, fid, state, *, size=None, error=''):
         with self.connect() as db:
-            db.execute('UPDATE files SET state=?,size=COALESCE(?,size),error=? WHERE id=?', (state, size, error, fid))
+            db.execute("UPDATE files SET state=?,size=COALESCE(?,size),error=? WHERE id=? AND state!='expired'", (state, size, error, fid))
 
     def pending_files(self):
         with self.connect() as db:
@@ -212,8 +260,10 @@ class Store:
             if floor is not None:
                 db.execute('DELETE FROM events WHERE id<=?', (floor,))
                 self._set(db, 'floor', max(floor, self._get(db, 'floor', 0)))
-            files = [r[0] for r in db.execute("SELECT id FROM files WHERE created<? AND state!='expired'", (cutoff,))]
-            db.execute("UPDATE files SET state='expired',url='' WHERE created<?", (cutoff,))
+            protected = {json.loads(r[0]).get('file_id') for r in db.execute("SELECT body FROM outgoing WHERE state IN ('queued','sending')")}
+            files = [r[0] for r in db.execute("SELECT id FROM files WHERE created<? AND state NOT IN ('expired','downloading','uploading')", (cutoff,)) if r[0] not in protected]
+            db.executemany("UPDATE files SET state='expired',url='' WHERE id=?", [(fid,) for fid in files])
+            db.execute("DELETE FROM files WHERE state='expired' AND created<?", (cutoff-self.retention,))
             db.execute("DELETE FROM outgoing WHERE created<? AND state NOT IN ('queued','sending')", (cutoff,))
             return files
 
