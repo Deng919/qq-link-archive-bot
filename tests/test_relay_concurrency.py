@@ -70,4 +70,3 @@ def test_locked_expired_file_is_retried_and_keeps_quota_reserved(tmp_path):
     files.cleanup()
     assert not path.exists()
     assert store.add_file('new',3,'binary')['size'] == 3
-
