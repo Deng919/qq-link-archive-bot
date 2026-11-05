@@ -3,10 +3,17 @@ import tkinter as tk
 import pytest
 
 
-@pytest.fixture
-def app(tmp_path):
-    from qq_relay.desktop import DesktopApp
+@pytest.fixture(scope='module')
+def tk_root():
     root = tk.Tk(); root.withdraw()
+    yield root
+    root.destroy()
+
+
+@pytest.fixture
+def app(tmp_path, tk_root):
+    from qq_relay.desktop import DesktopApp
+    root = tk.Toplevel(tk_root); root.withdraw()
     window = DesktopApp(root, tmp_path / 'desktop.json')
     yield window
     window.close()

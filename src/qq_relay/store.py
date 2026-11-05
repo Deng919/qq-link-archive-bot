@@ -67,6 +67,17 @@ class Store:
         with self.connect() as db:
             return tuple(self._get(db, 'checkpoint', [None, None]))
 
+    def check_account(self, account):
+        if not account: return
+        with self.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            old = self._get(db, 'account')
+            if old is None:
+                row = db.execute('SELECT payload FROM events LIMIT 1').fetchone()
+                old = json.loads(row[0]).get('account') if row else None
+            if old and old != account: raise RelayError('account_data_conflict', 409)
+            self._set(db, 'account', account)
+
     def ready(self, session_id, sequence):
         with self.connect() as db:
             self._set(db, 'checkpoint', [session_id, sequence])

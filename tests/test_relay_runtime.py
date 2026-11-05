@@ -97,12 +97,31 @@ def test_lock_survives_stop_until_sync_file_job_exits(tmp_path, monkeypatch):
     with instance_lock(config.db_path.with_suffix('.run.lock')): pass
 
 
-def test_cli_and_launcher_use_new_product_only():
+def test_cli_and_source_launcher_show_relay_help(tmp_path):
     from pathlib import Path
     from qq_relay.cli import main
-    assert main(['doctor']) == 0
+    import subprocess
+    import sys
+    assert main(['--config', str(tmp_path/'absent.json'), 'doctor']) == 0
     root = Path(__file__).parents[1]
-    assert 'qq_relay.desktop' in (root/'launch_desktop.pyw').read_text(encoding='utf-8')
-    launcher = (root/'start-desktop.vbs').read_text(encoding='utf-8')
-    assert 'QQMessageRelay.exe' in launcher and 'QQLinkArchiveBot' not in launcher
+    result = subprocess.run([sys.executable,str(root/'launch_desktop.pyw'),'--help'],capture_output=True,encoding='utf-8',env=dict(__import__('os').environ,PYTHONUTF8='1'))
+    assert result.returncode == 0 and 'QQ 通信中转' in result.stdout
+
+
+def test_cli_old_credentials_without_saved_api_key_fail_before_connecting(tmp_path, monkeypatch):
+    import base64
+    from qq_relay.preferences import _protect, save_preferences
+    from qq_relay.cli import main
+    from qq_relay.runtime import Runtime
+    monkeypatch.delenv('QQ_RELAY_API_KEY', raising=False)
+    path = tmp_path/'legacy.json'
+    path.write_text(json.dumps({'version':1,'app_id':'app','protected_secrets':base64.b64encode(
+        _protect(b'{"app_secret":"secret"}')).decode()}),encoding='utf-8')
+    connected = []
+    monkeypatch.setattr(Runtime,'run',lambda self,settings,pair:connected.append(settings.api_key))
+    assert main(['--config',str(path),'run']) == 2
+    assert not connected
+    config = Settings(tmp_path,'app','secret')
+    save_preferences(path,config,True)
+    assert main(['--config',str(path),'run']) == 0 and connected == [config.api_key]
 

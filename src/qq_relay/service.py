@@ -14,6 +14,7 @@ class Relay:
         self.settings, self.qq = settings, qq
         self.store = Store(settings.db_path, event_bytes=settings.event_bytes,
             file_quota=settings.file_quota, retention_days=settings.retention_days, file_limit=settings.file_limit)
+        self.store.check_account(settings.app_id)
         self.store.set_configured_allowed(settings.allowed)
         self.files = Files(self.store, settings)
         self.changed = asyncio.Event()
@@ -91,6 +92,7 @@ class Relay:
             rid, body = row['request_id'], row['body']
             sending = False
             try:
+                if not self.store.is_allowed(row['target']): raise RelayError('target_not_allowed', 403)
                 if row['expires'] and time.time() >= row['expires']: raise RelayError('reply_expired', 409)
                 payload = {'msg_type': 0 if body['type'] == 'text' else 7}
                 if row['reply_id']: payload.update(msg_id=row['reply_id'], msg_seq=row['msg_seq'])
@@ -107,7 +109,7 @@ class Relay:
                 self.store.finish_message(rid, 'unknown' if sending else 'failed', error='interrupted_send')
                 raise
             except QQError as exc:
-                uncertain = exc.status in (0, 200) or exc.status >= 500
+                uncertain = exc.uncertain or exc.status in (0, 200) or exc.status >= 500
                 self.store.finish_message(rid, 'unknown' if sending and uncertain else 'failed', error=f'qq_{exc.status}_{exc.code}')
             except RelayError as exc:
                 self.store.finish_message(rid, 'failed', error=exc.code)

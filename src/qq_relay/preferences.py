@@ -33,9 +33,11 @@ def _protect(data: bytes, decrypt=False) -> bytes:
         kernel.LocalFree(target.data)
 
 
-def load_preferences(path):
+def load_preferences(path, *, require_api_key=False):
     path = Path(path).resolve()
-    if not path.exists(): return Settings(path.parent), False
+    if not path.exists():
+        if require_api_key: raise ValueError('命令行运行请设置 QQ_RELAY_API_KEY，或在桌面勾选记住密钥后保存配置')
+        return Settings(path.parent), False
     try:
         if path.stat().st_size > 65536: raise ValueError()
         data = json.loads(path.read_text(encoding='utf-8'))
@@ -59,9 +61,11 @@ def load_preferences(path):
             from dataclasses import replace
             settings = replace(settings, api_key=saved['api_key'])
         settings.validate(qq=False)
-        return settings, remember
     except Exception:
         raise ValueError('配置无法读取，请重新填写；原文件保持不变') from None
+    if require_api_key and not saved.get('api_key'):
+        raise ValueError('命令行运行请设置 QQ_RELAY_API_KEY，或在桌面勾选记住密钥后保存配置')
+    return settings, remember
 
 
 def save_preferences(path, settings, remember=False):

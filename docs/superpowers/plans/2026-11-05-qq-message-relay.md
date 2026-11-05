@@ -34,49 +34,53 @@
 Files: src/qq_relay/__init__.py, store.py, config.py; tests/test_relay_store.py.
 Interfaces: Store(path); ingest(account,event,session_id,sequence)->event_id|None; events(after,limit)->dict; checkpoint()->tuple; enqueue_message(key,body,target,reply_id)->dict; claim_message()/finish_message(); file metadata methods; allow/is_allowed.
 
-- [ ] Write failing tests for raw text/attachments/cards fidelity, atomic cursor, dedup, independent cursor reads/gap watermark, idempotency conflict and per-context reply sequence.
-- [ ] Run targeted tests, observe missing package failure.
-- [ ] Implement explicit schema, parameterized SQLite transactions, retention and queue/file quota enforcement. No business content parsing.
-- [ ] Verify targeted tests and commit.
+- [x] Write failing tests for raw text/attachments/cards fidelity, atomic cursor, dedup, independent cursor reads/gap watermark, idempotency conflict and per-context reply sequence.
+- [x] Run targeted tests, observe missing package failure.
+- [x] Implement explicit schema, parameterized SQLite transactions, retention and queue/file quota enforcement. No business content parsing.
+- [x] Verify targeted tests and commit.
 
 ### Task 2: QQ and file transport
 
 Files: src/qq_relay/qq.py, files.py, network.py; tests/test_relay_transport.py.
 Interfaces: QQClient.token()/gateway()/send(target,payload)->dict; upload(target,path,name,mime)->dict; Gateway(qq,sink,on_status). sink supplies enqueue()/checkpoint()/ready()/reset_checkpoint(). Files(store,root,limits).receive/upload/cache/read/download.
 
-- [ ] Add failing tests for HTTP message receipt, reply retry stable sequence, file upload bytes/partition, READY/Resume persistence, attachment redirects/limits/cache isolation.
-- [ ] Implement QQ client/gateway with existing heartbeat logic and safe errors; verify exact official prepare/part endpoints before multipart implementation.
-- [ ] Implement disk streaming, pinned public IP/TLS downloads and secure managed file IDs; leave plain link text untouched.
-- [ ] Verify transport tests and commit.
+- [x] Add failing tests for HTTP message receipt, reply retry stable sequence, file upload bytes/partition, READY/Resume persistence, attachment redirects/limits/cache isolation.
+- [x] Implement QQ client/gateway with existing heartbeat logic and safe errors; verify exact official prepare/part endpoints before multipart implementation.
+- [x] Implement disk streaming, pinned public IP/TLS downloads and secure managed file IDs; leave plain link text untouched.
+- [x] Verify transport tests and commit.
 
 ### Task 3: Service and local HTTP API
 
 Files: src/qq_relay/service.py, api.py; tests/test_relay_api.py.
 Interfaces: Relay(settings,store,qq); enqueue(event)->bool; send(body,key)->dict; status(); sender()/file_worker(); create_app(relay)->aiohttp.Application.
 
-- [ ] Add failing real-local-HTTP tests: auth rejection, long poll wakeup, independent read/replay, raw attachment event→bytes, external request→QQ send receipt, idempotency conflict/unknown and explicit unsupported/missing/bad targets.
-- [ ] Implement loopback-only API with Bearer, bounded JSON/multipart requests, cursor reads, opaque file IDs and safe error codes.
-- [ ] Implement persistent outgoing request state, no fixed business response; binding handling isolated and secrets redacted; explicit capability/error reporting.
-- [ ] Verify real HTTP integration and commit.
+- [x] Add failing real-local-HTTP tests: auth rejection, long poll wakeup, independent read/replay, raw attachment event→bytes, external request→QQ send receipt, idempotency conflict/unknown and explicit unsupported/missing/bad targets.
+- [x] Implement loopback-only API with Bearer, bounded JSON/multipart requests, cursor reads, opaque file IDs and safe error codes.
+- [x] Implement persistent outgoing request state, no fixed business response; binding handling isolated and secrets redacted; explicit capability/error reporting.
+- [x] Verify real HTTP integration and commit.
 
 ### Task 4: Shared lifecycle, preferences and desktop
 
 Files: src/qq_relay/runtime.py, preferences.py, desktop.py, cli.py, __main__.py; launch_desktop.pyw, start-desktop.vbs, start.ps1; tests/test_relay_runtime.py, test_relay_ui.py.
 Interfaces: Runtime.start(settings,pair)/stop()/drain()/running; preferences.load/save; DesktopApp(root,config_path); CLI gui/run/doctor.
 
-- [ ] Write failing lifecycle and real Tk control tests for config migration, DPAPI, immediate stop/restart, port conflict, stop during file job and no stale archive executable fallback.
-- [ ] Implement one lock scope outside asyncio.run; one backend for GUI and CLI; report API ready separately from QQ ready.
-- [ ] Replace archive/AI controls with QQ/API/data/cache configuration and run status. Keep secret masking, remember opt-in and nonblocking Tk polling.
-- [ ] Update entry points/package metadata, remove old archive package and obsolete business-specific tests (history remains in Git); retain/adapt meaningful protocol/security coverage.
-- [ ] Verify current full suite and commit.
+- [x] Write failing lifecycle and real Tk control tests for config migration, DPAPI, immediate stop/restart, port conflict, stop during file job and no stale archive executable fallback.
+- [x] Implement one lock scope outside asyncio.run; one backend for GUI and CLI; report API ready separately from QQ ready.
+- [x] Replace archive/AI controls with QQ/API/data/cache configuration and run status. Keep secret masking, remember opt-in and nonblocking Tk polling.
+- [x] Update entry points/package metadata, remove old archive package and obsolete business-specific tests (history remains in Git); retain/adapt meaningful protocol/security coverage.
+- [x] Verify current full suite and commit.
 
 ### Task 5: Examples, packaging and review
 
 Files: examples/echo.py, examples/files.py, README.md, docs/api.md, docs/verification.md.
 
-- [ ] Provide HTTP-only examples with cursor persisted after processing and idempotent response keys, no service internals imported.
-- [ ] Verify independent subprocess receives event and returns text/file through actual local HTTP server and mocked QQ.
-- [ ] Document complete requests/responses, limits/expiry, migration, failure modes and double-click use.
-- [ ] Build windowed QQMessageRelay EXE into project dist; run help and launcher checks. Use computer-use only if it identifies app safely.
-- [ ] Request fresh code review, fix Important findings with regression tests, run full suite and verify artifact.
-- [ ] Commit/push work branch; compare remote SHA. Report startup path/API integration and remaining actual-account validation.
+- [x] Provide HTTP-only examples with cursor persisted after processing and idempotent response keys, no service internals imported.
+- [x] Verify independent subprocess receives event and returns text/file through actual local HTTP server and mocked QQ.
+- [x] Document complete requests/responses, limits/expiry, migration, failure modes and double-click use.
+- [x] Build windowed QQMessageRelay EXE into project dist; run help and launcher checks. Use computer-use only if it identifies app safely.
+- [x] Request fresh code review, fix Important findings with regression tests, run full suite and verify artifact.
+- [ ] Commit/push work branch; compare remote SHA. Final delivery step; source tests/build/review are complete, see docs/verification.md.
+
+## Verification checkpoint — 2026-11-05
+
+41 tests passed; EXE build and help passed; independent review issues fixed with regression tests. Official QQ account integration and final visual inspection remain manual acceptance items. No real QQ credentials/messages were used.

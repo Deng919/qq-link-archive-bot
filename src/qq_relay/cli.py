@@ -27,7 +27,7 @@ def main(argv=None):
         if args.command == 'gui':
             from .desktop import main as desktop
             return desktop(['--config', str(args.config)])
-        config, _ = load_preferences(args.config)
+        config, _ = load_preferences(args.config, require_api_key=args.command == 'run' and not os.getenv('QQ_RELAY_API_KEY'))
         config = replace(config, app_id=os.getenv('QQ_BOT_APP_ID') or config.app_id,
             app_secret=os.getenv('QQ_BOT_APP_SECRET') or config.app_secret,
             api_key=os.getenv('QQ_RELAY_API_KEY') or config.api_key)
@@ -50,8 +50,6 @@ def main(argv=None):
             def _emit(self, kind, value=''):
                 if kind in ('pairing', 'api', 'status', 'error', 'log', 'bound'):
                     print(kind + ': ' + str(value), flush=True)
-        if not os.getenv('QQ_RELAY_API_KEY') and not load_preferences(args.config)[1]:
-            raise ValueError('命令行运行请设置 QQ_RELAY_API_KEY，或在桌面勾选记住密钥后保存配置')
         Console().run(config, args.pair)
         return 0
     except KeyboardInterrupt: return 130

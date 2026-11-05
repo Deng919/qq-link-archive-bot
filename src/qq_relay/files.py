@@ -45,6 +45,17 @@ class Files:
             raise RelayError('file_missing', 410)
         return path, row
 
+    def recover(self):
+        """Reconcile only our UUID cache entries while the instance lock is held."""
+        for path in self.root.iterdir():
+            if path.is_symlink() or not path.is_file() or not re.fullmatch(r'[0-9a-f]{32}\.(part|bin)', path.name):
+                continue
+            keep = False
+            if path.suffix == '.bin':
+                try: keep = self.store.file(path.stem)['state'] == 'ready'
+                except RelayError: pass
+            if not keep: path.unlink(missing_ok=True)
+
     def cleanup(self):
         for fid in self.store.cleanup():
             self.path(fid).unlink(missing_ok=True)

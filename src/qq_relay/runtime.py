@@ -4,13 +4,13 @@ from contextlib import contextmanager
 import os
 from pathlib import Path
 import queue
-import secrets
 import threading
 import time
 from aiohttp import web
 from .api import create_app
 from .qq import QQClient, Gateway, QQError
 from .service import Relay
+from .store import RelayError
 
 @contextmanager
 def instance_lock(path: Path):
@@ -49,6 +49,9 @@ def instance_lock(path: Path):
 def safe_error(exc):
     while isinstance(exc, BaseExceptionGroup) and exc.exceptions: exc = exc.exceptions[0]
     if isinstance(exc, QQError): return str(exc)
+    if isinstance(exc, RelayError):
+        if exc.code == 'account_data_conflict': return '此目录属于其他 QQ AppID，请为新机器人选择独立传输数据目录'
+        return '中转错误：' + exc.code
     if isinstance(exc, OSError) and getattr(exc, 'winerror', 0) == 10048:
         return '本机 API 端口已占用，请更换端口'
     return f'操作未完成 ({type(exc).__name__})，请检查配置、端口、网络和文件权限'
@@ -139,6 +142,7 @@ class Runtime:
         try:
             self._relay = Relay(settings, qq)
             self._relay.store.recover()
+            self._relay.files.recover()
             self._relay.files.cleanup()
             if pair: self._new_pairing()
             else: self._relay.pair_code = ''

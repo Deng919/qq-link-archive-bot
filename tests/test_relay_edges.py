@@ -59,3 +59,74 @@ def test_schema_upgrade_and_malformed_optional_fields_preserve_raw(tmp_path):
     with pytest.raises(RelayError): store.ingest('app',raw,'sid',2)
     assert store.pending_files() == [] and store.checkpoint() == ('sid',1)
 
+
+def test_earlier_uncertain_send_remains_unknown_after_later_definite_error(tmp_path):
+    from qq_relay.service import Relay
+    from qq_relay.qq import QQClient
+    async def run():
+        calls = []
+        def handler(request):
+            if request.url.path.endswith('getAppAccessToken'):
+                return httpx.Response(200,json={'access_token':'fake','expires_in':7200})
+            calls.append(request)
+            if len(calls) == 1: raise httpx.ReadTimeout('incomplete receipt')
+            return httpx.Response(400,json={'code':123})
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            relay = Relay(Settings(tmp_path,'app','secret',allowed=('alice',)),QQClient('app','secret',client=client,retry_delay=0))
+            relay.enqueue({'d':{'id':'m','author':{'user_openid':'alice'},'content':'x'}},'sid',1)
+            row = relay.send({'type':'text','reply_to':1,'content':'reply'},'uncertain-chain')
+            task = asyncio.create_task(relay.sender())
+            try:
+                for _ in range(50):
+                    state = relay.store.message(row['request_id'])['state']
+                    if state not in ('queued','sending'): break
+                    await asyncio.sleep(.01)
+                assert state == 'unknown'
+            finally:
+                task.cancel(); await asyncio.gather(task,return_exceptions=True)
+    asyncio.run(run())
+
+
+def test_startup_recovers_only_managed_crash_files_and_releases_disk(tmp_path):
+    from qq_relay.files import Files
+    store = Store(tmp_path/'relay.sqlite')
+    files = Files(store,Settings(tmp_path))
+    row = store.add_file('upload',3,'binary',state='uploading')
+    files.path(row['file_id'],'.part').write_bytes(b'abc')
+    files.path(row['file_id']).write_bytes(b'abc')
+    (files.root/'user-note.txt').write_text('keep')
+    good = store.add_file('ready',2,'binary',state='ready')
+    files.path(good['file_id']).write_bytes(b'ok')
+    store.recover(); files.recover()
+    assert not files.path(row['file_id'],'.part').exists() and not files.path(row['file_id']).exists()
+    assert files.path(good['file_id']).read_bytes() == b'ok'
+    assert (files.root/'user-note.txt').read_text() == 'keep'
+
+
+def test_queued_request_cannot_send_after_target_revoked(tmp_path):
+    from qq_relay.service import Relay
+    class QQ:
+        async def send(self,*args): raise AssertionError('revoked target reached network')
+    async def run():
+        relay = Relay(Settings(tmp_path,allowed=('alice',)),QQ())
+        row = relay.send({'type':'text','mode':'proactive','target':'alice','content':'x'},'revoked')
+        relay.store.set_configured_allowed(())
+        task = asyncio.create_task(relay.sender())
+        try:
+            await asyncio.sleep(.1)
+            row = relay.store.message(row['request_id'])
+            assert row['state'] == 'failed' and row['error'] == 'target_not_allowed'
+        finally:
+            task.cancel(); await asyncio.gather(task,return_exceptions=True)
+    asyncio.run(run())
+
+
+def test_different_qq_account_requires_separate_transport_data(tmp_path):
+    from qq_relay.service import Relay
+    first = Relay(Settings(tmp_path,'bot-a',allowed=('alice',)),None)
+    first.enqueue({'d':{'id':'m','author':{'user_openid':'alice'},'content':'private'}},'sid',1)
+    with pytest.raises(RelayError) as exc:
+        Relay(Settings(tmp_path,'bot-b',allowed=('bob',)),None)
+    assert exc.value.code == 'account_data_conflict'
+    assert first.store.is_allowed('alice') and not first.store.is_allowed('bob')
+

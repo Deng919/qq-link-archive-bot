@@ -18,9 +18,10 @@ HELLO_TIMEOUT = 15
 
 
 class QQError(RuntimeError):
-    def __init__(self, status, code=None):
+    def __init__(self, status, code=None, *, uncertain=False):
         super().__init__(f'QQ API HTTP={status}, code={code if isinstance(code, int) else "unknown"}')
         self.status, self.code = status, code if type(code) is int else None
+        self.uncertain = uncertain
 
 
 class QQClient:
@@ -81,6 +82,7 @@ class QQClient:
         return url
 
     async def send(self, owner, payload):
+        uncertain = False
         for attempt in range(3):
             try:
                 data = await self._json('POST', f'https://api.bot.qq.com/v2/users/{quote(owner, safe="")}/messages', headers={'Authorization': f'QQBot {await self.token()}'}, json=payload)
@@ -90,10 +92,12 @@ class QQClient:
             except QQError as exc:
                 if exc.code == 40054005:
                     return {'id': None, 'deduplicated': True}
+                uncertain = uncertain or exc.status in (0, 200) or exc.status >= 500
                 if exc.status == 401:
                     self.expires_at = 0
                 retryable = exc.status in (401, 429) or (payload.get('msg_id') and (exc.status == 0 or exc.status >= 500))
                 if attempt == 2 or not retryable:
+                    exc.uncertain = uncertain
                     raise
                 await asyncio.sleep(self.retry_delay * (2 ** attempt))
 
