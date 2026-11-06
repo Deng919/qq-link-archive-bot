@@ -2,6 +2,8 @@
 
 独立的 **官方 QQ 机器人 C2C 单聊 ↔ 本机 HTTP API** 服务，传递聊天文本、链接、附件、卡片和引用。外部模块收取消息、回传文本或文件，自行处理 AI、分类、归档和对话策略。
 
+开发接手先读 [中转记忆](src/qq_relay/MEMORY.md)、[聊天记忆](src/qq_chat/MEMORY.md) 与 [工作约定](AGENTS.md)。每次较大更新或重要修复完成后，必须同步维护受影响模块的记忆。
+
 ## 桌面使用
 
 1. 双击 `start-desktop.vbs`，优先打开 `dist/0.2.2/QQMessageRelay/QQMessageRelay.exe`，没有新版包时使用源码。版本目录避免覆盖仍在运行的旧程序。
