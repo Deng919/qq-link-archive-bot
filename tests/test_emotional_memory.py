@@ -7,6 +7,17 @@ import pytest
 from test_chat_worker import harness,message,until
 
 
+def test_relationship_prompt_uses_natural_closeness_without_repeating_name(tmp_path):
+    from qq_chat.config import ChatSettings
+    from qq_chat.emotion import memory_prompt
+    settings=ChatSettings(tmp_path)
+    assert '不用每句话都称呼用户' in settings.system_prompt
+    prompt=memory_prompt({'summary':'双方已形成信任，用户希望自然亲近。'})
+    assert '不要每句话都叫用户名字' in prompt
+    assert '关系可以自然变亲近' in prompt
+    assert '不凭空跳级' in prompt
+
+
 def state(tmp_path):
     from qq_chat.state import ChatState
     result=ChatState(tmp_path/'chat.sqlite')
