@@ -80,3 +80,28 @@
 - 最终窗口的人工视觉检查和显示缩放检查。
 
 QQ平台离线消息可恢复范围由平台决定；本机游标恢复已验证，无法补齐平台未交付的事件。当前实现仍沿用已批准的官方QQ机器人C2C单聊范围。
+
+## 2026-11-06：独立 Cockpit 聊天模块与中转0.2.2
+
+完整测试命令：
+
+```powershell
+& 'D:\CodexTools\python\Scripts\python.exe' -m pytest -q --tb=short --basetemp=D:\Cache\QQChatModule-20261105\final-pytest
+```
+
+结果：**72 passed in 43.88s**。原47项中转测试回归通过；新增聊天状态、真实本机HTTP集成、Tk控件/独立入口/生命周期与中转来源标识测试。日志在 `D:\Cache\QQChatModule-20261105\final-tests.log`。
+
+验证了首次启用不补答历史、用户与账户历史隔离、10轮与字符上限、回答先保存后发送、发送回执丢失同键重试、重启查询已提交发送而不重新生成、unknown不进成功历史、401暂停且日志无凭据/原文、附件/超长/过期消息继续推进、读取位置410缺口处理、AI生成中取消后保留进度、独立实例锁及立即启停。
+
+独立审查先后复现并修复两项问题：目标取消授权的403被误当成全局配置错误；同地址更换中转库后，旧本地编号可能指向另一用户。后者通过持久随机stream_id绑定、状态检查及发送前校验修复，来源校验先于幂等查找和目标解析。审查复验原跨用户场景及4项针对性测试通过，无遗留Critical/Important。
+
+两份构建脚本均退出0，打包EXE执行 `--help` 均退出0：
+
+| 产物 | SHA256 |
+|---|---|
+| `D:\Desktop\AI\qq-link-archive-bot\dist\0.2.2\QQMessageRelay\QQMessageRelay.exe` | `7B1DF8558F24341D5A43DB96C1CCD8B260FF1B1C9C15C2E99C06CE2DCFBE98DD` |
+| `D:\Desktop\AI\qq-link-archive-bot\dist\chat-0.1.0\QQCockpitChat\QQCockpitChat.exe` | `7175767021FE21F73E3867DB73D03FCAFA8760346C63C3CFA0DCB678AA396B54` |
+
+中转启动脚本指向0.2.2，聊天模块使用独立启动脚本与配置目录 `data/chat/`。构建与验证缓存位于 `D:\Cache\QQChatModule-20261105`；配置、凭据、数据库和构建产物均不提交。
+
+这一轮只使用假消息和模拟QQ/AI服务。此前真实QQ在线、绑定及一条文字入站已现场确认；**新版聊天模块的真实Cockpit生成与QQ回答送达仍待用户填写配置、启动后发送新消息验收**。Tk控件行为已自动验证，最终窗口外观和缩放仍待人工检查。现有运行中的0.2.1进程没有被关闭或重启；用户使用聊天模块前需关闭旧中转窗口，再通过 `start-desktop.vbs` 启动0.2.2。

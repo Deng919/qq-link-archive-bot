@@ -42,6 +42,7 @@ class Store:
                 db.execute('ALTER TABLE outgoing ADD COLUMN expires REAL NOT NULL DEFAULT 0')
             if 'source' not in [r[1] for r in db.execute('PRAGMA table_info(allowed_users)')]:
                 db.execute("ALTER TABLE allowed_users ADD COLUMN source TEXT NOT NULL DEFAULT 'paired'")
+            db.execute('INSERT OR IGNORE INTO meta VALUES(?,?)',('stream_id',encode(uuid.uuid4().hex)))
 
     @contextmanager
     def connect(self):
@@ -295,6 +296,7 @@ class Store:
     def status(self):
         with self.connect() as db:
             last = db.execute("SELECT seq FROM sqlite_sequence WHERE name='events'").fetchone()
-            return {'latest_cursor': last[0] if last else 0, 'oldest_cursor': self._get(db, 'floor', 0),
+            return {'stream_id': self._get(db,'stream_id'),
+                    'latest_cursor': last[0] if last else 0, 'oldest_cursor': self._get(db, 'floor', 0),
                     'recovery_gap': self._get(db, 'recovery_gap', False),
                     'queued_messages': db.execute("SELECT count(*) FROM outgoing WHERE state='queued'").fetchone()[0]}

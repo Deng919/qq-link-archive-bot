@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "qq-message-relay"
-version = "0.2.1"
+version = "0.2.2"
 description = "QQ C2C communication relay with an authenticated local HTTP API"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -15,10 +15,11 @@ test = ["pytest>=8,<10"]
 
 [project.scripts]
 qq-message-relay = "qq_relay.cli:main"
+qq-cockpit-chat = "qq_chat.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
-include = ["qq_relay*"]
+include = ["qq_relay*", "qq_chat*"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

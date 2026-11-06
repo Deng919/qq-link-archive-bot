@@ -53,6 +53,8 @@ class Relay:
         if not isinstance(key, str) or not 1 <= len(key) <= 128:
             raise RelayError('idempotency_key_required')
         if not isinstance(body, dict): raise RelayError('invalid_message')
+        if 'stream_id' in body and body['stream_id'] != self.store.status()['stream_id']:
+            raise RelayError('relay_stream_changed',409)
         old = self.store.message_by_key(key, body)
         if old: return old
         kind = body.get('type')

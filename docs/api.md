@@ -24,7 +24,7 @@
 {"type":"text","reply_to":123,"content":"  正文和链接 https://example.org\n"}
 ```
 
-默认mode=reply，reply_to是本机事件ID；目标和QQ msg_id由该事件确定，不可同时传target。正文非空，UTF-8上限16000字节，整个JSON上限64KiB。回复预算默认240秒，取平台时间与接收时间中较早者；实际QQ限制可能更低。
+默认mode=reply，reply_to是本机事件ID；目标和QQ msg_id由该事件确定，不可同时传target。0.2.2起status含数据库持久随机stream_id，调用方可在发送JSON中附同名字段，来源不匹配时在查幂等记录和解析目标前返回409 relay_stream_changed；用于防止数据库替换后旧编号指向其他用户。正文非空，UTF-8上限16000字节，整个JSON上限64KiB。回复预算默认240秒，取平台时间与接收时间中较早者；实际QQ限制可能更低。
 
 主动发送须显式指定，目标必须绑定或在配置允许列表中：
 
@@ -78,7 +78,7 @@ QQ发送使用官方upload_prepare → HTTPS PUT分片 → upload_part_finish �
 
 ## 状态与边界
 
-`GET /v1/status` 返回qq、scenes、capabilities、latest_cursor、oldest_cursor、recovery_gap、queued_messages、file_limit、file_quota、reply_seconds。API可用和QQ在线分别判断。支持场景仅c2c。
+`GET /v1/status` 返回stream_id、qq、scenes、capabilities、latest_cursor、oldest_cursor、recovery_gap、queued_messages、file_limit、file_quota、reply_seconds。stream_id同一数据库重启保持不变，新建数据库生成新值。API可用和QQ在线分别判断。支持场景仅c2c。
 
 绑定命令 `/relay-bind <一次性码>` 10分钟有效，属于内部控制消息；其他业务命令原样交付。未允许用户的消息不交付。配置允许列表可以移除，通过绑定加入的用户持久保存在传输库中。
 
