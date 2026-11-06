@@ -10,7 +10,7 @@ from .runtime import ChatRuntime
 from .worker import ChatProblem,check_ai,check_relay
 
 
-STATES={'stopped':'已停止','starting':'正在连接','listening':'中转就绪，可发“聊聊天”','waiting_qq':'等待QQ上线',
+STATES={'stopped':'已停止','starting':'正在连接','listening':'中转就绪，可直接招呼六儿','waiting_qq':'等待QQ上线',
         'generating':'AI 正在生成回答','sending':'正在确认回复','paused':'已暂停，请检查错误'}
 
 ERRORS={'ai_http_401':'Cockpit密钥验证失败，请检查Cockpit密钥（401）',
@@ -36,7 +36,7 @@ class ChatDesktop:
         try: settings,remember=load_settings(self.config_path)
         except ValueError as exc: settings,remember,error=ChatSettings(self.config_path.parent),False,str(exc)
         self.remember=tk.BooleanVar(value=remember)
-        self.notice=tk.StringVar(value=error or '发“聊聊天”开始连续闲聊，发“回到中转”结束；默认原文中转。')
+        self.notice=tk.StringVar(value=error or '叫六儿或六喰聊天；道别或空闲10分钟回到中转，明确任务优先。')
         self.status=tk.StringVar(value='聊天模块：已停止'); self.qq=tk.StringVar(value='QQ：未检查')
         self.stats=tk.StringVar(value='已回复 0 · 失败 0 · 跳过 0 · 送达未确认 0')
         keys=('relay_url','relay_key','ai_url','ai_key','model','system_prompt','data_dir')
@@ -44,7 +44,7 @@ class ChatDesktop:
         self.entries={}; self.controls=[]
         outer=ttk.Frame(root,padding=18); outer.pack(fill='both',expand=True)
         ttk.Label(outer,text='QQ AI 聊天',font=('Microsoft YaHei UI',19,'bold')).pack(anchor='w')
-        ttk.Label(outer,text='信息中转 · “聊聊天”一次开启 · “回到中转”结束',foreground='#596579').pack(anchor='w',pady=(4,14))
+        ttk.Label(outer,text='自然称呼 · 连续对话 · 明确任务优先中转',foreground='#596579').pack(anchor='w',pady=(4,14))
         self.tabs=ttk.Notebook(outer); self.tabs.pack(fill='both',expand=True)
         config=ttk.Frame(self.tabs,padding=16); run=ttk.Frame(self.tabs,padding=16)
         self.tabs.add(config,text='连接配置'); self.tabs.add(run,text='运行状态')
@@ -60,7 +60,7 @@ class ChatDesktop:
             b=ttk.Button(buttons,text=label,command=command); b.pack(side='left',padx=(0,10)); self.controls.append(b)
         b=ttk.Checkbutton(config,text='记住密钥（当前 Windows 用户加密保存）',variable=self.remember)
         b.grid(row=8,column=0,columnspan=2,sticky='w',pady=5); self.controls.append(b)
-        ttk.Label(config,text='中转密钥：在QQ中转窗口复制。Cockpit密钥：使用Cockpit本地API的密钥。\n明确开启后的普通文字才交给AI；文件、链接和业务命令仍保持原文中转。',
+        ttk.Label(config,text='中转密钥：在QQ中转窗口复制。Cockpit密钥：使用Cockpit本地API的密钥。\n自然招呼后才连续闲聊；文件、链接、归档转发等明确任务优先保持原文中转。',
                   foreground='#596579',wraplength=740,justify='left').grid(row=9,column=0,columnspan=2,sticky='w',pady=12)
         ttk.Label(run,textvariable=self.status,font=('Microsoft YaHei UI',13,'bold')).pack(anchor='w')
         ttk.Label(run,textvariable=self.qq).pack(anchor='w',pady=8)
@@ -68,7 +68,7 @@ class ChatDesktop:
         buttons=ttk.Frame(run); buttons.pack(fill='x',pady=12)
         self.start_button=ttk.Button(buttons,text='启动聊天',command=self.start); self.start_button.pack(side='left',padx=(0,10))
         self.stop_button=ttk.Button(buttons,text='停止聊天',command=self.stop); self.stop_button.pack(side='left')
-        ttk.Label(run,text='先发“聊聊天”，接下来直接说话；发“回到中转”结束。开关按QQ用户保存。\n文件、链接和业务命令始终留给业务模块；也兼容 /chat 加正文的单次闲聊。',
+        ttk.Label(run,text='例如“六儿，在吗”“六喰，陪我聊会儿”，随后直接说话。\n“先忙了”“下次再聊”或空闲10分钟结束；遇到明确任务也会静默回到中转。\n兼容“聊聊天”“回到中转”和 /chat 单次闲聊。',
                   wraplength=740,justify='left').pack(anchor='w',pady=12)
         self.log=tk.Text(run,height=10,state='disabled',wrap='word',font=('Consolas',10)); self.log.pack(fill='both',expand=True)
         ttk.Label(outer,textvariable=self.notice,wraplength=820).pack(anchor='w',pady=(10,0))
@@ -93,7 +93,7 @@ class ChatDesktop:
             settings=self.settings(); settings.validate()
             save_settings(self.config_path,settings,self.remember.get())
             self.runtime.start(settings); self.status.set('聊天模块：正在连接'); self.tabs.select(1)
-            self.notice.set('正在启动；发“聊聊天”开启闲聊，“回到中转”结束，文件和链接保持中转')
+            self.notice.set('正在启动；可自然招呼六儿，闲聊空闲10分钟结束，明确任务优先中转')
         except (ValueError,RuntimeError) as exc: self.notice.set(str(exc))
         except Exception as exc: self.notice.set('启动失败：'+type(exc).__name__)
 

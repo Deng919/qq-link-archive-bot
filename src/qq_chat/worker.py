@@ -7,7 +7,7 @@ import time
 import httpx
 
 from .state import ChatState
-from .commands import chat_text
+from .commands import chat_text,is_business
 
 
 class ChatProblem(RuntimeError):
@@ -131,11 +131,17 @@ class ChatWorker:
         text=event.get('chat_input',chat_text(event.get('content')))
         mode=event.get('chat_mode')
         try:
-            if type(mode) is bool:
+            if event.get('chat_silent') or is_business(event):
+                if not row['request_id']:
+                    self.state.finish(eid,'unknown' if row['body'] else 'skipped','business_message'); return
+                # Safety rule also covers old selections. Only query a request
+                # already submitted before the upgrade, never generate/re-POST.
+                text=None; mode=None
+            if type(mode) is bool and not text:
                 expiry=self.expiry(event)
                 if row['body'] is None:
                     if expiry<=time.time(): self.state.finish(eid,'skipped','control_expired'); return
-                    notice=('六儿在。接下来直接说就好；发“回到中转”就能结束聊天。链接和文件仍按原样中转。'
+                    notice=('六儿在。接下来直接说就好，先忙了或下次再聊时告诉六儿便好。链接和任务仍保持中转。'
                             if mode else '已回到中转模式。后续文字、链接和文件保持原样，供业务模块读取。')
                     self.state.set_answer(eid,notice); row=self.state.pending()
             elif not text or not text.strip() or event.get('scene')!='c2c':

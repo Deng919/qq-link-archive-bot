@@ -8,11 +8,11 @@ from test_chat_worker import harness,message,until
 @pytest.mark.parametrize('content,enabled,attachments,expected',[
     ('聊聊天',False,[],(None,True)),('回到中转',True,[],(None,False)),
     ('今天好累',True,[],('今天好累',None)),('今天好累',False,[],(None,None)),
-    ('/chat 你好',False,[],('你好',None)),('/report 今天',True,[],(None,None)),
-    ('帮我归档 https://example.org',True,[],(None,None)),
-    ('www.example.org',True,[],(None,None)),
-    ('文件请收好',True,[{'filename':'a.pdf'}],(None,None)),
-    ('/chat https://example.org',True,[],(None,None)),
+    ('/chat 你好',False,[],('你好',None)),('/report 今天',True,[],(None,False)),
+    ('帮我归档 https://example.org',True,[],(None,False)),
+    ('www.example.org',True,[],(None,False)),
+    ('文件请收好',True,[{'filename':'a.pdf'}],(None,False)),
+    ('/chat https://example.org',True,[],(None,False)),
 ])
 def test_chat_selection_respects_mode_and_transfer_content(content,enabled,attachments,expected):
     from qq_chat.commands import select_chat
@@ -46,7 +46,7 @@ def test_active_chat_still_keeps_links_files_and_business_commands_out_of_ai(tmp
                              message(105,'www.example.org')])
             await until(lambda:w.state.cursor==105)
             assert not s.ai_calls and len(s.posts)==1
-            s.events.append(message(106,'继续说话')); await until(lambda:w.state.cursor==106)
+            s.events.append(message(106,'六儿，继续说话')); await until(lambda:w.state.cursor==106)
             assert len(s.ai_calls)==1 and len(s.ai_calls[0]['messages'])==2
     asyncio.run(run())
 
