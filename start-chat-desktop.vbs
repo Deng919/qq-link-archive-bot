@@ -3,7 +3,7 @@ Dim shell, files, root, exe, python, command
 Set shell = CreateObject("WScript.Shell")
 Set files = CreateObject("Scripting.FileSystemObject")
 root = files.GetParentFolderName(WScript.ScriptFullName)
-exe = root & "\dist\chat-0.6.1\QQCockpitChat\QQCockpitChat.exe"
+exe = root & "\dist\chat-0.7.0\QQCockpitChat\QQCockpitChat.exe"
 If files.FileExists(exe) Then
     command = Chr(34) & exe & Chr(34)
 Else

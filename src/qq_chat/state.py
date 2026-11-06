@@ -6,7 +6,8 @@ from pathlib import Path
 import sqlite3
 import time
 
-from .commands import chat_text,message_text
+from .commands import chat_text,message_text,memory_action
+from .emotion import valid_memory
 
 
 def conversation(event):
@@ -28,7 +29,11 @@ class ChatState:
                 CREATE TABLE IF NOT EXISTS turns(eid INTEGER PRIMARY KEY,conversation TEXT NOT NULL,
                     user TEXT NOT NULL,assistant TEXT NOT NULL,created REAL NOT NULL);
                 CREATE INDEX IF NOT EXISTS turns_conversation ON turns(conversation,eid);
+                CREATE TABLE IF NOT EXISTS emotions(conversation TEXT PRIMARY KEY,
+                    summary TEXT NOT NULL,updated REAL NOT NULL);
             ''')
+            if 'memory_update' not in {row['name'] for row in db.execute('PRAGMA table_info(jobs)')}:
+                db.execute('ALTER TABLE jobs ADD COLUMN memory_update TEXT')
 
     @contextmanager
     def connect(self):
@@ -83,6 +88,7 @@ class ChatState:
             selected=message_text(event)
             explicit=chat_text(event.get('content'))
             minimal.update(chat_policy='purpose-v1',chat_input=selected,
+                           chat_memory_action=memory_action(event),
                            chat_help=event.get('scene')=='c2c' and explicit is not None
                                and not explicit.strip() and not event.get('attachments'))
             db.execute('INSERT OR IGNORE INTO jobs(eid,event,conversation,ikey,created) VALUES(?,?,?,?,?)',
@@ -97,13 +103,21 @@ class ChatState:
             value['key']=value.pop('ikey')
             return value
 
-    def set_answer(self,eid,answer):
+    def set_answer(self,eid,answer,memory=None):
         with self.connect() as db:
             value={'type':'text','reply_to':eid,'content':answer}
             stream_id=self._get(db,'stream_id')
             if stream_id: value['stream_id']=stream_id
             body=json.dumps(value,ensure_ascii=False)
-            db.execute('UPDATE jobs SET body=? WHERE eid=? AND body IS NULL',(body,eid))
+            db.execute('UPDATE jobs SET body=?,memory_update=? WHERE eid=? AND body IS NULL',
+                       (body,valid_memory(memory),eid))
+
+    def emotion(self,event):
+        with self.connect() as db:
+            row=db.execute('SELECT summary,updated FROM emotions WHERE conversation=?',
+                           (conversation(event),)).fetchone()
+        if not row or not valid_memory(row['summary']): return {'summary':'','updated_at':None}
+        return {'summary':row['summary'],'updated_at':row['updated']}
 
     def set_request(self,eid,request_id):
         with self.connect() as db: db.execute('UPDATE jobs SET request_id=? WHERE eid=?',(request_id,eid))
@@ -118,7 +132,15 @@ class ChatState:
             if state=='sent' and event.get('chat_policy')=='purpose-v1':
                 body=json.loads(row['body'])
                 text=event.get('chat_input')
-                if text and text.strip() and not event.get('chat_help'):
+                action=event.get('chat_memory_action')
+                if action=='clear':
+                    db.execute('DELETE FROM emotions WHERE conversation=?',(row['conversation'],))
+                    db.execute('DELETE FROM turns WHERE conversation=?',(row['conversation'],))
+                    db.execute('UPDATE jobs SET memory_update=NULL WHERE conversation=?',(row['conversation'],))
+                if not action and valid_memory(row['memory_update']):
+                    db.execute('INSERT OR REPLACE INTO emotions VALUES(?,?,?)',
+                               (row['conversation'],row['memory_update'],time.time()))
+                if text and text.strip() and not event.get('chat_help') and not action:
                     db.execute('INSERT OR IGNORE INTO turns VALUES(?,?,?,?,?)',
                                (eid,row['conversation'],text,body['content'],time.time()))
                     db.execute('DELETE FROM turns WHERE conversation=? AND eid NOT IN (SELECT eid FROM turns WHERE conversation=? ORDER BY eid DESC LIMIT 10)',

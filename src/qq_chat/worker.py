@@ -7,6 +7,7 @@ import time
 import httpx
 
 from .state import ChatState
+from .emotion import decode_reply,memory_prompt
 INPUT_RULES = (
     '先结合当前消息和同一用户的近期上下文理解用途，再自然回应。用途判断属于这一次回答，'
     '无需唤醒词或聊天模式，也不要输出分类标签或固定收件回执。'
@@ -155,20 +156,28 @@ class ChatWorker:
                     if expiry<=time.time(): self.state.finish(eid,'skipped','reply_expired'); return
                     if event.get('chat_help'):
                         self.state.set_answer(eid,'可以直接发消息，六儿会结合上下文回应；也兼容 /chat 正文。')
+                    elif event.get('chat_memory_action'):
+                        action=event['chat_memory_action']
+                        saved=self.state.emotion(event)
+                        notice=('已清除你的情感记忆和近期对话上下文。' if action=='clear' else
+                                ('你的情感记忆：\n'+saved['summary'] if saved['summary'] else '目前还没有保存你的情感记忆。'))
+                        self.state.set_answer(eid,notice)
                     elif not isinstance(text,str) or not text.strip() or event.get('scene')!='c2c':
                         self.state.finish(eid,'skipped','empty_or_unsupported_message'); return
                     else:
                         if len(text)>8000: self.state.finish(eid,'failed','input_too_long'); return
                         self.emit('state','generating')
-                        prompt=INPUT_RULES+'\n\n角色与表达风格：\n'+self.settings.system_prompt
+                        prompt=(INPUT_RULES+'\n\n角色与表达风格：\n'+self.settings.system_prompt
+                                +'\n\n'+memory_prompt(self.state.emotion(event)))
                         messages=[{'role':'system','content':prompt}]+self.state.history(event)+[{'role':'user','content':text}]
                         result=await request_json(ai,'POST','chat/completions',label='ai',deadline=expiry,
-                                                  json={'model':self.settings.model,'messages':messages,'max_tokens':2048})
+                                                  json={'model':self.settings.model,'messages':messages,'max_tokens':4096,
+                                                        'response_format':{'type':'json_object'}})
                         try: answer=result['choices'][0]['message']['content']
                         except (KeyError,IndexError,TypeError): raise ChatProblem('ai_invalid_answer') from None
-                        if not isinstance(answer,str) or not answer.strip(): raise ChatProblem('ai_empty_answer')
-                        if len(answer.encode('utf-8'))>16000: raise ChatProblem('ai_answer_too_long')
-                        self.state.set_answer(eid,answer)
+                        try: answer,memory=decode_reply(answer)
+                        except ValueError as exc: raise ChatProblem(str(exc)) from None
+                        self.state.set_answer(eid,answer,memory=memory)
                     row=self.state.pending()
             self.emit('state','sending')
             # A saved answer may already have been accepted before a crash. Retry

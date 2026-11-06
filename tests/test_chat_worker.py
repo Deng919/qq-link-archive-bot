@@ -2,6 +2,7 @@ import asyncio
 from contextlib import asynccontextmanager
 from dataclasses import replace
 import time
+import json
 
 from aiohttp import web
 import pytest
@@ -21,6 +22,7 @@ class Servers:
     def __init__(self):
         self.events=[]; self.ai_calls=[]; self.posts=[]; self.outgoing={}
         self.ai_status=200; self.answer='你好！'; self.send_state='sent'
+        self.memory=None; self.raw_answer=False
         self.drop_post=False; self.hold_ai=False; self.gap=False; self.gap_sent=False
         self.latest=100; self.reply_seconds=240; self.send_status=202; self.stream_id='source-a'
 
@@ -44,7 +46,8 @@ class Servers:
         if self.hold_ai:
             await asyncio.sleep(.4)
         if self.ai_status!=200: return web.json_response({'error':'do not log secret or message'},status=self.ai_status)
-        return web.json_response({'choices':[{'message':{'role':'assistant','content':self.answer}}]})
+        content=self.answer if self.raw_answer else json.dumps({'reply':self.answer,'emotional_memory':self.memory},ensure_ascii=False)
+        return web.json_response({'choices':[{'message':{'role':'assistant','content':content}}]})
 
     async def send(self,request):
         body=await request.json(); key=request.headers['Idempotency-Key']

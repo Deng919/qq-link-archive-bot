@@ -221,3 +221,26 @@ QQ平台离线消息可恢复范围由平台决定；本机游标恢复已验证
 本次运行 `tests/test_chat_worker.py` 中普通输入输出及用户上下文、丢失发送回执复用正文与键、重启只查既有请求3项现有测试，结果 **3 passed in 8.09s**；临时测试目录为 `D:\Cache\QQChatPlainText-20261106\tests`。真实Cockpit配合模拟中转验证一条要求强调报告截止时间的合成消息，回复正常强调要点且不含加粗标记、反引号或标题标记；真实QQ测试发送数0，结果记录在 `D:\Cache\QQChatPlainText-20261106\cockpit-smoke.json`。本次仅改提示词及版本/文档，未重跑完整113项套件。
 
 构建成功，EXE `--help` 退出0并输出应用标题。产物 `D:\Desktop\AI\qq-link-archive-bot\dist\chat-0.6.1\QQCockpitChat\QQCockpitChat.exe`，SHA256 `727a9feb886575c89a532e3a7bef18fcafe6f1bb0566f6a98ef61153425aa6c7`。启动脚本已指向0.6.1。仅重启身份已核实且pending为0的聊天实例；部署观察实例锁持有、无pending、QQ在线、中转及Cockpit接口200、聊天可见窗口0，中转和Cockpit未重启。验证辅助文件与构建日志位于 `D:\Cache\QQChatPlainText-20261106`，构建缓存位于 `D:\Cache\QQChatModule-20261105\package\0.6.1`；均不提交Git。
+
+## 2026-11-06：双方情感与相处记忆（聊天0.7.0）
+
+用户确认记住双方情绪、重要经历和关系变化，采用每用户独立的持续摘要。单次Cockpit调用内部生成可见回复与候选摘要，仅回复发送QQ，sent后原子更新情感摘要与成功对话。摘要4000字符上限，跨最近10轮轮换及重启保留，不增加依赖或第二次记忆生成调用。支持精确文字“查看情感记忆”及“清除情感记忆”，后者sent后同时清除本人近期AI上下文与旧jobs候选字段，不改中转原始记录及其他用户数据。
+
+本轮基线 **113 passed in 116.48s**。先观察到情感接口/候选存储缺失与未解析封装的失败，再实现；边界测试另复现无效Unicode候选导致退出、清除后旧候选字段残留，并逐一修复。独立只读审查复现深层JSON使worker异常退出，新增失败用例后转为固定格式错误、单条failed并继续下一条；审查独立复验相关7项通过，无剩余Critical/Important。
+
+最终完整回归：
+
+```powershell
+$env:PYTHONUTF8='1'
+& 'D:\CodexTools\python\Scripts\python.exe' -m pytest -q --tb=short -o cache_dir=D:/Cache/QQChatEmotion-20261106/pytest-cache --basetemp=D:/Cache/QQChatEmotion-20261106/final2
+```
+
+结果 **141 passed in 159.74s**。新增28项覆盖摘要跨历史轮换/重启、身份隔离、候选与正文共同固定、sent原子提交及重复finish、failed/unknown/skipped不更新、旧库无损迁移、只发reply、无效候选保留原摘要、畸形封装/深层JSON安全失败、查看/清除、同用户派生候选清除、丢失回执与重启恢复、带附件/过期管理指令、Unicode与日志保护。原有中转、文件、来源保护、重试及桌面/CLI测试继续通过。
+
+真实Cockpit配模拟中转测试5条合成消息：2条AI输入分别提取比赛经历/紧张时倾听偏好，并接受奖项事实纠正；3条本地管理消息验证查看、清除及再次查看为空。初次实测暴露AI仍沿用旧记忆能力表述，补充本机持久摘要能力说明后，以全新合成状态复测通过，回复与摘要均为自然文本，不输出内部封装或Markdown标记。结果在 `D:\Cache\QQChatEmotion-20261106\cockpit-smoke.json`，真实QQ测试发送数0。不会从历史私有消息批量构建情感记录；长期细节保留率尚未评估。
+
+0.7.0构建成功，捕获EXE `--help` 确认退出0且输出应用标题。产物 `D:\Desktop\AI\qq-link-archive-bot\dist\chat-0.7.0\QQCockpitChat\QQCockpitChat.exe`，SHA256 `e76794d8cb8d79f38d7784f9baee67c3a47508f39442982b85458b74a67a2fe1`。启动器指向新版；桌面仅补充管理入口说明，现有桌面测试通过，未做窗口/缩放视觉验收。
+
+仅重启已核实解释器、模块和配置路径且无pending的聊天实例。新版自动迁移原聊天SQLite，保留原配置、游标、历史和发送体。部署观察：0.7.0运行、实例锁持有、pending为0、QQ在线、中转鉴权200、Cockpit模型接口200、聊天可见窗口0，中转和Cockpit进程保持原样。实际QQ新消息端到端体验由用户发送新消息验收；不回退游标或补发旧消息。
+
+本轮临时测试、独立审查、合成状态、构建日志和部署辅助文件位于 `D:\Cache\QQChatEmotion-20261106`，构建缓存位于 `D:\Cache\QQChatModule-20261105\package\0.7.0`；配置、数据、日志、缓存和EXE不提交Git。

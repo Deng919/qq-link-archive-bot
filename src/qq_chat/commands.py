@@ -11,6 +11,15 @@ def chat_text(content):
     return tail.lstrip()
 
 
+def memory_action(event):
+    if event.get('scene')!='c2c' or event.get('attachments'): return None
+    content=event.get('content')
+    if not isinstance(content,str): return None
+    explicit=chat_text(content)
+    text=(explicit if explicit is not None else content).strip()
+    return {'查看情感记忆':'show','清除情感记忆':'clear'}.get(text)
+
+
 def message_text(event):
     if event.get('scene')!='c2c': return None
     content=event.get('content')
