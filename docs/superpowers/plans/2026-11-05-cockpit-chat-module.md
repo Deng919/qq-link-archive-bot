@@ -58,4 +58,4 @@
 - [x] 更新包发现包含 `qq_chat*`、命令行脚本；聊天构建独立0.1.0目录，中转增加来源标识校验后发布0.2.2，更新中转启动入口指向新构建。
 - [x] 全套 `python -m pytest -q --tb=short --basetemp=D:\Cache\QQChatModule-20261105\final-pytest`：72 passed in 43.88s；两份桌面构建及 EXE `--help` exit 0。
 - [x] 独立代码审查并修复403授权终态误暂停、换库旧回答可能回复其他用户的问题；原复现回归通过。真实QQ自动回复待用户新消息联调。
-- [ ] `git diff --check`；只提交源码测试必要文档，推送当前分支并核对远端SHA。
+- [x] `git diff --cached --check`通过；功能提交 `6344b369dca2e356e9c41870645dea0ffde56043` 已推送 `codex/initial-qq-archive`，`git ls-remote`核实远端SHA相同；未提交配置、密钥、聊天数据或构建产物。
