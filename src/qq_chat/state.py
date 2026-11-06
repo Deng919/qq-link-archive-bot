@@ -6,12 +6,12 @@ from pathlib import Path
 import sqlite3
 import time
 
-from .commands import CHAT_IDLE_SECONDS,chat_text,is_business,select_chat
+from .commands import chat_text,message_text
 
 
 def conversation(event):
-    # Preserve opt-in chat history separately from old unrestricted AI history.
-    identity=['explicit-chat-v1',event['account'],event['scene'],event['sender']]
+    # Keep the new input/output policy separate from legacy chat histories.
+    identity=['purpose-chat-v1',event['account'],event['scene'],event['sender']]
     return hashlib.sha256(json.dumps(identity,ensure_ascii=False).encode()).hexdigest()
 
 
@@ -50,11 +50,6 @@ class ChatState:
     def cursor(self):
         with self.connect() as db: return self._get(db,'cursor')
 
-    def _active_modes(self,db):
-        now=time.time()
-        return {key:expiry for key,expiry in (self._get(db,'chat_modes') or {}).items()
-                if type(expiry) in (int,float) and expiry>now}
-
     def initialize(self,source,latest,stream_id=None):
         source=source.rstrip('/')
         with self.connect() as db:
@@ -85,15 +80,11 @@ class ChatState:
             self._set(db,'account',event['account'])
             if db.execute("SELECT 1 FROM jobs WHERE state='pending' AND eid!=?",(event['event_id'],)).fetchone():
                 raise ValueError('先完成当前待处理消息')
-            modes=self._active_modes(db)
-            if modes!=(self._get(db,'chat_modes') or {}): self._set(db,'chat_modes',modes)
-            enabled=conversation(event) in modes
-            selected,mode=select_chat(event,enabled)
-            session=bool(selected and selected.strip()) and (mode is True or (enabled and chat_text(event.get('content')) is None))
-            minimal.update(chat_input=selected,chat_mode=mode,chat_session=session,
-                           chat_silent=mode is False and is_business(event),
-                           chat_receipt=event.get('scene')=='c2c' and not (selected and selected.strip())
-                               and (mode is None or is_business(event)))
+            selected=message_text(event)
+            explicit=chat_text(event.get('content'))
+            minimal.update(chat_policy='purpose-v1',chat_input=selected,
+                           chat_help=event.get('scene')=='c2c' and explicit is not None
+                               and not explicit.strip() and not event.get('attachments'))
             db.execute('INSERT OR IGNORE INTO jobs(eid,event,conversation,ikey,created) VALUES(?,?,?,?,?)',
                        (event['event_id'],json.dumps(minimal,ensure_ascii=False),conversation(event),
                         'cockpit-chat-'+hashlib.sha256(json.dumps([event['account'],event['event_id']]).encode()).hexdigest(),time.time()))
@@ -124,23 +115,10 @@ class ChatState:
             row=db.execute("SELECT * FROM jobs WHERE eid=? AND state='pending'",(eid,)).fetchone()
             if not row: return
             event=json.loads(row['event'])
-            business=event.get('chat_silent') or is_business(event)
-            mode=False if business else event.get('chat_mode')
-            # A late close still returns to relay; a late open never enables AI.
-            # Complete the switch and cursor atomically after the notice outcome.
-            if mode is False or (row['body'] and state=='sent' and (mode is True or event.get('chat_session'))):
-                modes=self._active_modes(db)
-                if mode is False: modes.pop(row['conversation'],None)
-                else:
-                    now=time.time(); received=event.get('received_at')
-                    expiry=(min(now,received) if type(received) in (int,float) else now)+CHAT_IDLE_SECONDS
-                    if expiry>now: modes[row['conversation']]=expiry
-                    else: modes.pop(row['conversation'],None)
-                self._set(db,'chat_modes',modes)
-            if state=='sent':
+            if state=='sent' and event.get('chat_policy')=='purpose-v1':
                 body=json.loads(row['body'])
-                text=event.get('chat_input',chat_text(event.get('content')))
-                if text and text.strip() and not business:
+                text=event.get('chat_input')
+                if text and text.strip() and not event.get('chat_help'):
                     db.execute('INSERT OR IGNORE INTO turns VALUES(?,?,?,?,?)',
                                (eid,row['conversation'],text,body['content'],time.time()))
                     db.execute('DELETE FROM turns WHERE conversation=? AND eid NOT IN (SELECT eid FROM turns WHERE conversation=? ORDER BY eid DESC LIMIT 10)',
@@ -156,7 +134,6 @@ class ChatState:
             rows=db.execute('SELECT user,assistant FROM turns WHERE conversation=? ORDER BY eid DESC LIMIT 10',(conversation(event),)).fetchall()
         selected=[]; size=0
         for row in rows:
-            if is_business({'content':row['user']}): continue
             length=len(row['user'])+len(row['assistant'])
             if size+length>24000: break
             selected.append(row); size+=length
@@ -165,5 +142,4 @@ class ChatState:
 
     def stats(self):
         with self.connect() as db:
-            return dict(db.execute('SELECT state,count(*) FROM jobs GROUP BY state').fetchall(),
-                        chat_modes=len(self._active_modes(db)))
+            return dict(db.execute('SELECT state,count(*) FROM jobs GROUP BY state').fetchall())

@@ -17,22 +17,21 @@ def test_only_exact_chat_command_at_start_is_explicit_chat(value,expected):
     assert chat_text(value)==expected
 
 
-def test_business_messages_get_local_receipts_without_ai(tmp_path):
+def test_messages_with_tasks_links_and_attachment_metadata_use_normal_ai_reply(tmp_path):
     async def run():
         async with harness(tmp_path) as (s,w,notices,task):
-            ordinary=[message(101,'请归档 https://example.org/a?q=1'),
-                      message(102,'/report 今天的报告'),message(103,'有人说 /chat 会触发闲聊'),
-                      dict(message(104,''),attachments=[{'filename':'report.pdf','url':'https://example.org/file'}])]
-            s.events.extend(ordinary)
+            events=[message(101,'请归档 https://example.org/a?q=1'),
+                    message(102,'/report 今天的报告'),message(103,'有人说 /chat 会触发闲聊'),
+                    dict(message(104,''),attachments=[{'filename':'report.pdf','url':'https://example.org/file?secret=private'}])]
+            s.answer='这份资料的用途需要结合你的目标确认。'
+            s.events.extend(events)
             await until(lambda:w.state.cursor==104)
-            assert not s.ai_calls and len(s.posts)==4
-            assert w.state.history(ordinary[0])==[]
-            assert ordinary[0]['content']=='请归档 https://example.org/a?q=1'
-            s.events.append(message(105,'/chat 今天有点累'))
-            await until(lambda:w.state.cursor==105)
-            assert len(s.ai_calls)==1 and len(s.posts)==5
-            assert s.ai_calls[0]['messages'][-1]=={'role':'user','content':'今天有点累'}
-            assert len(s.ai_calls[0]['messages'])==2
+            assert len(s.ai_calls)==4 and len(s.posts)==4
+            assert all(body['content']==s.answer for _,body in s.posts)
+            assert s.ai_calls[0]['messages'][-1]['content']=='请归档 https://example.org/a?q=1'
+            attachment_input=s.ai_calls[3]['messages'][-1]['content']
+            assert 'report.pdf' in attachment_input and 'secret=private' not in attachment_input
+            assert events[0]['content']=='请归档 https://example.org/a?q=1'
     asyncio.run(run())
 
 
@@ -42,7 +41,7 @@ def test_bare_chat_command_gets_local_help_without_ai(tmp_path):
             s.events.append(message(101,'/chat'))
             await until(lambda:w.state.cursor==101)
             assert not s.ai_calls and len(s.posts)==1
-            assert '陪我聊天' in s.posts[0][1]['content']
+            assert '/chat' in s.posts[0][1]['content']
     asyncio.run(run())
 
 
@@ -54,7 +53,7 @@ def test_old_ordinary_pending_message_is_not_regenerated_or_resubmitted(tmp_path
         w.state.initialize(w.settings.relay_url,100,s.stream_id)
         w.state.prepare(message(101,'原本交给其他模块的内容'))
         with w.state.connect() as db:
-            old=json.loads(db.execute('SELECT event FROM jobs WHERE eid=101').fetchone()[0]); old.pop('chat_receipt',None)
+            old=json.loads(db.execute('SELECT event FROM jobs WHERE eid=101').fetchone()[0]); old.pop('chat_receipt',None); old.pop('chat_policy',None); old['chat_input']=None
             db.execute('UPDATE jobs SET event=? WHERE eid=101',(json.dumps(old),))
         if generated: w.state.set_answer(101,'旧版自动回答')
         if submitted:

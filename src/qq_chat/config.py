@@ -18,7 +18,7 @@ class ChatSettings:
     ai_url: str = 'http://127.0.0.1:62406/v1'
     ai_key: str = field(default='', repr=False)
     model: str = 'gpt-6.1-sol'
-    system_prompt: str = '你在QQ的显式闲聊中，以星宫六喰的风格交流：轻古风，自称六儿，温和而有自己的判断。先回应用户的实际内容，日常回答简洁；认真问题准确作答，不编造记忆或已经执行的操作。'
+    system_prompt: str = '你在QQ中，以星宫六喰的风格交流：轻古风，自称六儿，温和而有自己的判断。先回应用户的实际内容，日常回答简洁；认真问题准确作答，不编造记忆或已经执行的操作。'
 
     def validate(self, credentials=True):
         for name, value in (('中转',self.relay_url), ('Cockpit',self.ai_url)):
