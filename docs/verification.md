@@ -213,3 +213,11 @@ QQ平台离线消息可恢复范围由平台决定；本机游标恢复已验证
 部署时核实旧聊天实例的解释器、模块、配置路径且无pending，仅重启本模块并使用CREATE_NO_WINDOW。配置和历史原位保留；中转和Cockpit未重启。部署观察：聊天0.6.0进程存在、实例锁持有、pending为0、聊天可见窗口0、中转鉴权200且QQ在线、Cockpit模型接口200。后台清单仅记录核实为qq_chat的Python进程，排除控制台宿主；后台信息仍在 `data/background/processes.json`。
 
 本轮临时测试、构建日志、合成测试状态和部署辅助文件位于 `D:\Cache\QQChatPurpose-20261106`，构建缓存位于 `D:\Cache\QQChatModule-20261105\package\0.6.0`。不提交配置、数据库、日志、缓存或EXE。真实QQ中新消息的端到端回复由用户发送新消息验收，不回退游标或补发旧消息。
+
+## 2026-11-06：QQ纯文本提示词（聊天0.6.1）
+
+模块系统约束加入纯文本与自然换行要求，不输出Markdown加粗/斜体标记、标题前缀、反引号或代码围栏；需要强调时使用自然语言。每次AI请求均带此约束，已保存的角色配置无需改写。发送与用途理解逻辑未改动。
+
+本次运行 `tests/test_chat_worker.py` 中普通输入输出及用户上下文、丢失发送回执复用正文与键、重启只查既有请求3项现有测试，结果 **3 passed in 8.09s**；临时测试目录为 `D:\Cache\QQChatPlainText-20261106\tests`。真实Cockpit配合模拟中转验证一条要求强调报告截止时间的合成消息，回复正常强调要点且不含加粗标记、反引号或标题标记；真实QQ测试发送数0，结果记录在 `D:\Cache\QQChatPlainText-20261106\cockpit-smoke.json`。本次仅改提示词及版本/文档，未重跑完整113项套件。
+
+构建成功，EXE `--help` 退出0并输出应用标题。产物 `D:\Desktop\AI\qq-link-archive-bot\dist\chat-0.6.1\QQCockpitChat\QQCockpitChat.exe`，SHA256 `727a9feb886575c89a532e3a7bef18fcafe6f1bb0566f6a98ef61153425aa6c7`。启动脚本已指向0.6.1。仅重启身份已核实且pending为0的聊天实例；部署观察实例锁持有、无pending、QQ在线、中转及Cockpit接口200、聊天可见窗口0，中转和Cockpit未重启。验证辅助文件与构建日志位于 `D:\Cache\QQChatPlainText-20261106`，构建缓存位于 `D:\Cache\QQChatModule-20261105\package\0.6.1`；均不提交Git。
