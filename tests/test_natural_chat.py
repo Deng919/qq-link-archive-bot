@@ -13,6 +13,12 @@ from test_chat_worker import harness,message,until
     ('六喰，陪我聊会儿',False,('六喰，陪我聊会儿',True)),
     ('六儿，我今天好累',False,('六儿，我今天好累',True)),
     ('六儿在吗',False,('六儿在吗',True)),
+    ('陪我聊天',False,('陪我聊天',True)),
+    ('能陪我聊会儿吗',False,('能陪我聊会儿吗',True)),
+    ('我想和你聊聊',False,('我想和你聊聊',True)),
+    ('想找你说说话',False,('想找你说说话',True)),
+    ('他说陪我聊天',False,(None,None)),
+    ('不要陪我聊天',False,(None,None)),
     ('有人说六儿，在吗',False,(None,None)),
     ('“六儿，在吗”',False,(None,None)),
     ('六喰是约会大作战中的角色',False,(None,None)),
@@ -51,18 +57,30 @@ def test_natural_wake_continues_and_farewell_returns_to_relay(tmp_path):
             s.events.append(message(103,'先忙了')); await until(lambda:w.state.cursor==103)
             assert len(s.ai_calls)==2 and len(s.posts)==3
             s.events.append(message(104,'普通业务补充')); await until(lambda:w.state.cursor==104)
-            assert len(s.ai_calls)==2 and len(s.posts)==3
+            assert len(s.ai_calls)==2 and len(s.posts)==4
+    asyncio.run(run())
+
+
+def test_direct_chat_request_without_name_replies_and_opens_session(tmp_path):
+    async def run():
+        async with harness(tmp_path) as (s,w,notices,task):
+            s.events.append(message(101,'陪我聊天')); await until(lambda:w.state.cursor==101)
+            assert len(s.ai_calls)==1 and len(s.posts)==1
+            assert s.ai_calls[0]['messages'][-1]=={'role':'user','content':'陪我聊天'}
+            assert w.state.stats()['chat_modes']==1
+            s.events.append(message(102,'今天有点累')); await until(lambda:w.state.cursor==102)
+            assert len(s.ai_calls)==2
     asyncio.run(run())
 
 
 @pytest.mark.parametrize('task_content',['六儿，帮我归档今天的消息','六儿，归档本周消息','六儿，可以帮我归档今天的消息吗','六儿，你能帮我归档今天的消息吗'])
-def test_business_request_silently_closes_chat_and_does_not_leak_followup(tmp_path,task_content):
+def test_business_request_acknowledges_and_does_not_leak_followup(tmp_path,task_content):
     async def run():
         async with harness(tmp_path) as (s,w,notices,task):
             s.events.append(message(101,'六儿，在吗')); await until(lambda:w.state.cursor==101)
             s.events.extend([message(102,task_content),message(103,'只处理A群')])
             await until(lambda:w.state.cursor==103)
-            assert len(s.ai_calls)==1 and len(s.posts)==1
+            assert len(s.ai_calls)==1 and len(s.posts)==3
             assert w.state.stats()['chat_modes']==0
     asyncio.run(run())
 
@@ -116,6 +134,7 @@ def test_legacy_pending_business_selection_is_never_generated_or_resubmitted(tmp
             row=db.execute('SELECT event FROM jobs WHERE eid=101').fetchone()
             legacy=json.loads(row[0]); legacy.update(chat_input=task_event['content'],chat_mode=None,chat_silent=False)
             legacy.pop('chat_session',None)
+            legacy.pop('chat_receipt',None)
             db.execute('UPDATE jobs SET event=? WHERE eid=101',(json.dumps(legacy),))
             w.state._set(db,'chat_modes',{conversation(task_event):time.time()+600})
         if generated: w.state.set_answer(101,'旧版错误生成的业务回答')

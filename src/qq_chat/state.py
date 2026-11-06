@@ -89,9 +89,11 @@ class ChatState:
             if modes!=(self._get(db,'chat_modes') or {}): self._set(db,'chat_modes',modes)
             enabled=conversation(event) in modes
             selected,mode=select_chat(event,enabled)
-            session=selected is not None and (mode is True or (enabled and chat_text(event.get('content')) is None))
+            session=bool(selected and selected.strip()) and (mode is True or (enabled and chat_text(event.get('content')) is None))
             minimal.update(chat_input=selected,chat_mode=mode,chat_session=session,
-                           chat_silent=mode is False and is_business(event))
+                           chat_silent=mode is False and is_business(event),
+                           chat_receipt=event.get('scene')=='c2c' and not (selected and selected.strip())
+                               and (mode is None or is_business(event)))
             db.execute('INSERT OR IGNORE INTO jobs(eid,event,conversation,ikey,created) VALUES(?,?,?,?,?)',
                        (event['event_id'],json.dumps(minimal,ensure_ascii=False),conversation(event),
                         'cockpit-chat-'+hashlib.sha256(json.dumps([event['account'],event['event_id']]).encode()).hexdigest(),time.time()))

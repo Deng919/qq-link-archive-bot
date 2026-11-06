@@ -31,7 +31,7 @@ def test_switch_once_then_chat_without_prefix_and_return_to_relay(tmp_path):
             s.events.append(message(103,'回到中转')); await until(lambda:w.state.cursor==103)
             assert len(s.ai_calls)==1 and len(s.posts)==3
             s.events.append(message(104,'普通任务内容')); await until(lambda:w.state.cursor==104)
-            assert len(s.ai_calls)==1 and len(s.posts)==3
+            assert len(s.ai_calls)==1 and len(s.posts)==4
             assert w.state.history(message())==[{'role':'user','content':'今天好累'},
                                                 {'role':'assistant','content':'你好！'}]
     asyncio.run(run())
@@ -45,7 +45,7 @@ def test_active_chat_still_keeps_links_files_and_business_commands_out_of_ai(tmp
                              dict(message(104,'文件说明'),attachments=[{'filename':'a.pdf'}]),
                              message(105,'www.example.org')])
             await until(lambda:w.state.cursor==105)
-            assert not s.ai_calls and len(s.posts)==1
+            assert not s.ai_calls and len(s.posts)==5
             s.events.append(message(106,'六儿，继续说话')); await until(lambda:w.state.cursor==106)
             assert len(s.ai_calls)==1 and len(s.ai_calls[0]['messages'])==2
     asyncio.run(run())
@@ -88,11 +88,11 @@ def test_expired_open_does_not_enable_but_expired_close_still_disables(tmp_path)
         async with harness(tmp_path) as (s,w,notices,task):
             s.events.extend([message(101,'聊聊天',age=300),message(102,'不应进入AI')])
             await until(lambda:w.state.cursor==102)
-            assert not s.ai_calls and not s.posts
+            assert not s.ai_calls and len(s.posts)==1
             s.events.append(message(103,'聊聊天')); await until(lambda:w.state.cursor==103)
             s.events.extend([message(104,'回到中转',age=300),message(105,'仍不应进入AI')])
             await until(lambda:w.state.cursor==105)
-            assert not s.ai_calls and len(s.posts)==1
+            assert not s.ai_calls and len(s.posts)==3
     asyncio.run(run())
 
 

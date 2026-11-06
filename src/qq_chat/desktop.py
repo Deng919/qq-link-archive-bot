@@ -68,7 +68,7 @@ class ChatDesktop:
         buttons=ttk.Frame(run); buttons.pack(fill='x',pady=12)
         self.start_button=ttk.Button(buttons,text='启动聊天',command=self.start); self.start_button.pack(side='left',padx=(0,10))
         self.stop_button=ttk.Button(buttons,text='停止聊天',command=self.stop); self.stop_button.pack(side='left')
-        ttk.Label(run,text='例如“六儿，在吗”“六喰，陪我聊会儿”，随后直接说话。\n“先忙了”“下次再聊”或空闲10分钟结束；遇到明确任务也会静默回到中转。\n兼容“聊聊天”“回到中转”和 /chat 单次闲聊。',
+        ttk.Label(run,text='例如“六儿，在吗”“陪我聊天”，随后直接说话。\n“先忙了”“下次再聊”或空闲10分钟结束；明确任务回到中转并确认收到。\n普通文字、链接、文件也有本地回执；兼容 /chat 单次闲聊。',
                   wraplength=740,justify='left').pack(anchor='w',pady=12)
         self.log=tk.Text(run,height=10,state='disabled',wrap='word',font=('Consolas',10)); self.log.pack(fill='both',expand=True)
         ttk.Label(outer,textvariable=self.notice,wraplength=820).pack(anchor='w',pady=(10,0))

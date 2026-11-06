@@ -131,13 +131,24 @@ class ChatWorker:
         text=event.get('chat_input',chat_text(event.get('content')))
         mode=event.get('chat_mode')
         try:
-            if event.get('chat_silent') or is_business(event):
+            if event.get('chat_receipt'):
+                expiry=self.expiry(event)
+                if row['body'] is None:
+                    if expiry<=time.time(): self.state.finish(eid,'skipped','receipt_expired'); return
+                    content=event.get('content','')
+                    notice=('六儿在。可以直接说“陪我聊天”，或者在 /chat 后写上想说的话。'
+                            if isinstance(content,str) and content.strip()=='/chat'
+                            else '收到，信息已保存在中转，供业务模块读取。')
+                    self.state.set_answer(eid,notice); row=self.state.pending()
+            elif event.get('chat_silent') or is_business(event):
                 if not row['request_id']:
                     self.state.finish(eid,'unknown' if row['body'] else 'skipped','business_message'); return
                 # Safety rule also covers old selections. Only query a request
                 # already submitted before the upgrade, never generate/re-POST.
                 text=None; mode=None
-            if type(mode) is bool and not text:
+            if event.get('chat_receipt'):
+                pass  # Local receipt is already persisted; use normal send/recovery below.
+            elif type(mode) is bool and not text:
                 expiry=self.expiry(event)
                 if row['body'] is None:
                     if expiry<=time.time(): self.state.finish(eid,'skipped','control_expired'); return

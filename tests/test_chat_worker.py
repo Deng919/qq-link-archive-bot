@@ -119,7 +119,7 @@ def test_chat_reuses_same_answer_and_idempotency_key_after_lost_receipt(tmp_path
 
 
 @pytest.mark.parametrize('content,age,answer,expected',[
-    ('',0,'ok','skipped'),('x'*8001,0,'ok','failed'),('过期',300,'ok','skipped'),
+    ('',0,'ok','sent'),('x'*8001,0,'ok','failed'),('过期',300,'ok','skipped'),
     ('正常',0,'','failed'),('正常',0,'x'*16001,'failed')],
     ids=['attachment-only','long-input','expired','empty-answer','long-answer'])
 def test_chat_bad_inputs_do_not_block_later_messages(tmp_path,content,age,answer,expected):
@@ -127,10 +127,10 @@ def test_chat_bad_inputs_do_not_block_later_messages(tmp_path,content,age,answer
         async with harness(tmp_path) as (s,w,notices,task):
             s.answer=answer; s.events.append(message(content='/chat '+content,age=age))
             await until(lambda:w.state.cursor==101)
-            assert w.state.stats()[expected]==1 and not s.posts
+            assert w.state.stats()[expected]==1 and len(s.posts)==(1 if expected=='sent' else 0)
             s.answer='第二条成功'; s.events.append(message(102,'/chat 下一条'))
             await until(lambda:w.state.cursor==102)
-            assert w.state.stats()['sent']==1
+            assert w.state.stats()['sent']==(2 if expected=='sent' else 1)
     asyncio.run(run())
 
 

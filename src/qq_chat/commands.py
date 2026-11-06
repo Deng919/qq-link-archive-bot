@@ -5,6 +5,10 @@ import re
 LINK=re.compile(r'https?://|www\.',re.IGNORECASE)
 CHAT_IDLE_SECONDS=600
 ADDRESS=re.compile(r'^(?:星宫六喰|六喰|六儿)(?=$|[\s，,。.!！?？~～、]|你|在吗|陪我|我|今天|想|能|可以|聊)')
+CHAT_REQUEST=re.compile(
+    r'^(?:(?:我想|想|可不可以|能不能|能否|可以|能|请|你|和你|跟你|找你|陪我|跟我|和我|一起|我们)\s*)*'
+    r'(?:聊聊天|聊天|聊一聊|聊聊|聊一会儿?|聊会儿?|聊一下|说说话)'
+    r'(?:好吗|好不好|可以吗|吧|吗|嘛|呀|啊|呢|呗|啦)*[\s，,。.!！?？~～]*$')
 FAREWELL=re.compile(
     r'^(?:(?:我(?:要)?)?(?:先去|先|去)忙(?:一会儿?|一下|一阵子?|了)?(?:啦|了)?'
     r'|(?:我们)?(?:下次|改天|回头)再?聊(?:吧|了)?|(?:我)?(?:先)?(?:不聊了|走了)'
@@ -63,5 +67,5 @@ def select_chat(event,enabled=False):
     if (enabled or direct) and FAREWELL.fullmatch(body): return None,False
     explicit=chat_text(content)
     if explicit is not None: return explicit,None
-    if direct: return content,True
+    if direct or CHAT_REQUEST.fullmatch(control): return content,True
     return (content if enabled else None),None
