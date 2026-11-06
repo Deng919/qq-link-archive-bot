@@ -6,12 +6,11 @@ from pathlib import Path
 import sqlite3
 import time
 
-from .commands import chat_text
+from .commands import chat_text,select_chat
 
 
 def conversation(event):
-    # Keep pre-command-mode history on disk, but never reuse business content
-    # that older versions automatically included in generic AI conversations.
+    # Preserve opt-in chat history separately from old unrestricted AI history.
     identity=['explicit-chat-v1',event['account'],event['scene'],event['sender']]
     return hashlib.sha256(json.dumps(identity,ensure_ascii=False).encode()).hexdigest()
 
@@ -81,6 +80,9 @@ class ChatState:
             self._set(db,'account',event['account'])
             if db.execute("SELECT 1 FROM jobs WHERE state='pending' AND eid!=?",(event['event_id'],)).fetchone():
                 raise ValueError('先完成当前待处理消息')
+            modes=self._get(db,'chat_modes') or {}
+            selected,mode=select_chat(event,bool(modes.get(conversation(event))))
+            minimal.update(chat_input=selected,chat_mode=mode)
             db.execute('INSERT OR IGNORE INTO jobs(eid,event,conversation,ikey,created) VALUES(?,?,?,?,?)',
                        (event['event_id'],json.dumps(minimal,ensure_ascii=False),conversation(event),
                         'cockpit-chat-'+hashlib.sha256(json.dumps([event['account'],event['event_id']]).encode()).hexdigest(),time.time()))
@@ -110,9 +112,18 @@ class ChatState:
             db.execute('BEGIN IMMEDIATE')
             row=db.execute("SELECT * FROM jobs WHERE eid=? AND state='pending'",(eid,)).fetchone()
             if not row: return
+            event=json.loads(row['event'])
+            mode=event.get('chat_mode')
+            # A late close still returns to relay; a late open never enables AI.
+            # Complete the switch and cursor atomically after the notice outcome.
+            if type(mode) is bool and (mode is False or (row['body'] and state=='sent')):
+                modes=self._get(db,'chat_modes') or {}
+                if mode: modes[row['conversation']]=True
+                else: modes.pop(row['conversation'],None)
+                self._set(db,'chat_modes',modes)
             if state=='sent':
-                event=json.loads(row['event']); body=json.loads(row['body'])
-                text=chat_text(event.get('content'))
+                body=json.loads(row['body'])
+                text=event.get('chat_input',chat_text(event.get('content')))
                 if text and text.strip():
                     db.execute('INSERT OR IGNORE INTO turns VALUES(?,?,?,?,?)',
                                (eid,row['conversation'],text,body['content'],time.time()))
@@ -137,4 +148,5 @@ class ChatState:
 
     def stats(self):
         with self.connect() as db:
-            return dict(db.execute('SELECT state,count(*) FROM jobs GROUP BY state').fetchall())
+            return dict(db.execute('SELECT state,count(*) FROM jobs GROUP BY state').fetchall(),
+                        chat_modes=len(self._get(db,'chat_modes') or {}))
