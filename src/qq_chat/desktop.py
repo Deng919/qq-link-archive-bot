@@ -10,7 +10,7 @@ from .runtime import ChatRuntime
 from .worker import ChatProblem,check_ai,check_relay
 
 
-STATES={'stopped':'已停止','starting':'正在连接','listening':'等待新消息','waiting_qq':'等待QQ上线',
+STATES={'stopped':'已停止','starting':'正在连接','listening':'等待 /chat 消息','waiting_qq':'等待QQ上线',
         'generating':'AI 正在生成回答','sending':'正在确认回复','paused':'已暂停，请检查错误'}
 
 ERRORS={'ai_http_401':'Cockpit密钥验证失败，请检查Cockpit密钥（401）',
@@ -36,7 +36,7 @@ class ChatDesktop:
         try: settings,remember=load_settings(self.config_path)
         except ValueError as exc: settings,remember,error=ChatSettings(self.config_path.parent),False,str(exc)
         self.remember=tk.BooleanVar(value=remember)
-        self.notice=tk.StringVar(value=error or '先启动QQ中转，再配置两套连接。首次启用只回答之后的新消息。')
+        self.notice=tk.StringVar(value=error or '默认原文中转；在QQ发送 /chat 加上正文才进入闲聊。')
         self.status=tk.StringVar(value='聊天模块：已停止'); self.qq=tk.StringVar(value='QQ：未检查')
         self.stats=tk.StringVar(value='已回复 0 · 失败 0 · 跳过 0 · 送达未确认 0')
         keys=('relay_url','relay_key','ai_url','ai_key','model','system_prompt','data_dir')
@@ -44,7 +44,7 @@ class ChatDesktop:
         self.entries={}; self.controls=[]
         outer=ttk.Frame(root,padding=18); outer.pack(fill='both',expand=True)
         ttk.Label(outer,text='QQ AI 聊天',font=('Microsoft YaHei UI',19,'bold')).pack(anchor='w')
-        ttk.Label(outer,text='独立聊天模块 · QQ 中转 ↔ Cockpit AI',foreground='#596579').pack(anchor='w',pady=(4,14))
+        ttk.Label(outer,text='可选闲聊 · /chat 触发 Cockpit AI · 普通消息留给业务模块',foreground='#596579').pack(anchor='w',pady=(4,14))
         self.tabs=ttk.Notebook(outer); self.tabs.pack(fill='both',expand=True)
         config=ttk.Frame(self.tabs,padding=16); run=ttk.Frame(self.tabs,padding=16)
         self.tabs.add(config,text='连接配置'); self.tabs.add(run,text='运行状态')
@@ -60,7 +60,7 @@ class ChatDesktop:
             b=ttk.Button(buttons,text=label,command=command); b.pack(side='left',padx=(0,10)); self.controls.append(b)
         b=ttk.Checkbutton(config,text='记住密钥（当前 Windows 用户加密保存）',variable=self.remember)
         b.grid(row=8,column=0,columnspan=2,sticky='w',pady=5); self.controls.append(b)
-        ttk.Label(config,text='中转密钥：在QQ中转窗口复制。Cockpit密钥：使用Cockpit本地API的密钥。\n测试AI会发送一条固定测试提示；你的QQ消息只在启动聊天后交给AI。',
+        ttk.Label(config,text='中转密钥：在QQ中转窗口复制。Cockpit密钥：使用Cockpit本地API的密钥。\n测试AI发送固定测试提示；运行后仅将 /chat 后的正文和闲聊历史交给AI。',
                   foreground='#596579',wraplength=740,justify='left').grid(row=9,column=0,columnspan=2,sticky='w',pady=12)
         ttk.Label(run,textvariable=self.status,font=('Microsoft YaHei UI',13,'bold')).pack(anchor='w')
         ttk.Label(run,textvariable=self.qq).pack(anchor='w',pady=8)
@@ -68,7 +68,7 @@ class ChatDesktop:
         buttons=ttk.Frame(run); buttons.pack(fill='x',pady=12)
         self.start_button=ttk.Button(buttons,text='启动聊天',command=self.start); self.start_button.pack(side='left',padx=(0,10))
         self.stop_button=ttk.Button(buttons,text='停止聊天',command=self.stop); self.stop_button.pack(side='left')
-        ttk.Label(run,text='运行后，在已绑定的QQ机器人单聊中发送新文字即可。\n按QQ用户分别保存最近对话；本模块只处理文字，文件和链接归档由其他模块处理。',
+        ttk.Label(run,text='闲聊示例：/chat 今天有点累。每次闲聊都需要加 /chat。\n普通文字、链接和文件保持原样，供其他模块通过中转API读取；本模块不自动归档。',
                   wraplength=740,justify='left').pack(anchor='w',pady=12)
         self.log=tk.Text(run,height=10,state='disabled',wrap='word',font=('Consolas',10)); self.log.pack(fill='both',expand=True)
         ttk.Label(outer,textvariable=self.notice,wraplength=820).pack(anchor='w',pady=(10,0))
@@ -93,7 +93,7 @@ class ChatDesktop:
             settings=self.settings(); settings.validate()
             save_settings(self.config_path,settings,self.remember.get())
             self.runtime.start(settings); self.status.set('聊天模块：正在连接'); self.tabs.select(1)
-            self.notice.set('正在启动；首次启用只处理启动之后的新消息')
+            self.notice.set('正在启动；只有 /chat 加正文触发闲聊，普通消息不调用AI')
         except (ValueError,RuntimeError) as exc: self.notice.set(str(exc))
         except Exception as exc: self.notice.set('启动失败：'+type(exc).__name__)
 

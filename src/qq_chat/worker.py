@@ -7,6 +7,7 @@ import time
 import httpx
 
 from .state import ChatState
+from .commands import chat_text
 
 
 class ChatProblem(RuntimeError):
@@ -126,12 +127,21 @@ class ChatWorker:
         return received+self.reply_seconds
 
     async def process(self,relay,ai):
-        row=self.state.pending(); event=row['event']; eid=row['eid']; expiry=self.expiry(event)
+        row=self.state.pending(); event=row['event']; eid=row['eid']
+        text=chat_text(event.get('content'))
         try:
+            if not text or not text.strip() or event.get('scene')!='c2c':
+                if not row['request_id']:
+                    # Old versions may have saved an automatic answer before a
+                    # lost POST receipt. Do not submit it again in command mode.
+                    self.state.finish(eid,'unknown' if row['body'] else 'skipped',
+                                      'legacy_auto_reply_not_resubmitted' if row['body'] else 'not_chat_command')
+                    return
+                # Already accepted sends are only queried; no AI or new POST.
+                expiry=time.time()
+            else:
+                expiry=self.expiry(event)
             if row['body'] is None:
-                text=event.get('content')
-                if not isinstance(text,str) or not text.strip() or event.get('scene')!='c2c':
-                    self.state.finish(eid,'skipped','no_text'); return
                 if expiry<=time.time(): self.state.finish(eid,'skipped','reply_expired'); return
                 if len(text)>8000: self.state.finish(eid,'failed','input_too_long'); return
                 self.emit('state','generating')

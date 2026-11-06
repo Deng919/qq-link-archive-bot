@@ -6,9 +6,13 @@ from pathlib import Path
 import sqlite3
 import time
 
+from .commands import chat_text
+
 
 def conversation(event):
-    identity=[event['account'],event['scene'],event['sender']]
+    # Keep pre-command-mode history on disk, but never reuse business content
+    # that older versions automatically included in generic AI conversations.
+    identity=['explicit-chat-v1',event['account'],event['scene'],event['sender']]
     return hashlib.sha256(json.dumps(identity,ensure_ascii=False).encode()).hexdigest()
 
 
@@ -108,10 +112,12 @@ class ChatState:
             if not row: return
             if state=='sent':
                 event=json.loads(row['event']); body=json.loads(row['body'])
-                db.execute('INSERT OR IGNORE INTO turns VALUES(?,?,?,?,?)',
-                           (eid,row['conversation'],event['content'],body['content'],time.time()))
-                db.execute('DELETE FROM turns WHERE conversation=? AND eid NOT IN (SELECT eid FROM turns WHERE conversation=? ORDER BY eid DESC LIMIT 10)',
-                           (row['conversation'],row['conversation']))
+                text=chat_text(event.get('content'))
+                if text and text.strip():
+                    db.execute('INSERT OR IGNORE INTO turns VALUES(?,?,?,?,?)',
+                               (eid,row['conversation'],text,body['content'],time.time()))
+                    db.execute('DELETE FROM turns WHERE conversation=? AND eid NOT IN (SELECT eid FROM turns WHERE conversation=? ORDER BY eid DESC LIMIT 10)',
+                               (row['conversation'],row['conversation']))
             db.execute('UPDATE jobs SET state=?,error=? WHERE eid=?',(state,error,eid))
             self._set(db,'cursor',eid)
             # Retain at most 100 conversations and 2000 terminal records.

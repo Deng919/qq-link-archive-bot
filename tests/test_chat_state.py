@@ -7,7 +7,7 @@ import pytest
 
 def event(eid=1, sender='alice', account='bot'):
     return dict(event_id=eid, account=account, scene='c2c', sender=sender,
-                content='你好', timestamp=None, received_at=time.time(), attachments=[])
+                content='/chat 你好', timestamp=None, received_at=time.time(), attachments=[])
 
 
 def test_chat_settings_reject_remote_relay_and_unsafe_secret(tmp_path):
@@ -61,7 +61,7 @@ def test_chat_state_bounds_context_and_rejects_changed_source(tmp_path):
     s = ChatState(tmp_path/'chat.sqlite')
     s.initialize('http://127.0.0.1:17860',0)
     for i in range(1,15):
-        e = dict(event(i), content='u'*2000)
+        e = dict(event(i), content='/chat '+'u'*2000)
         s.prepare(e); s.set_answer(i,'a'*2000); s.finish(i,'sent')
     history = s.history(event())
     assert len(history) <= 20
