@@ -77,7 +77,7 @@ def test_image_request_generates_once_uploads_and_sends_file(tmp_path,content):
             assert s.image_calls[0]['model']=='gpt-image-2.5'
             assert len(s.uploads)==1 and s.uploads[0][2].startswith(b'\x89PNG')
             assert len(s.posts)==1 and s.posts[0][1]=={
-                'type':'file','reply_to':101,'file_id':'generated-file-1','stream_id':'source-a'}
+                'type':'file','mode':'proactive','target':'alice','file_id':'generated-file-1','stream_id':'source-a'}
             assert not list((tmp_path/'generated-images').glob('*'))
             assert not s.ai_calls and w.state.history(message())==[]
     asyncio.run(run())
@@ -103,7 +103,7 @@ def test_saved_media_candidate_survives_restart_before_body_is_built(tmp_path):
     assert restarted.pending()['media_path']=='D:/Cache/generated-image.webp'
     assert restarted.pending()['media_filename']=='generated.webp' and restarted.pending()['media_mime']=='image/webp'
     restarted.set_file_answer(101,'file-1','generated.webp','image/webp')
-    assert restarted.pending()['body']=={'type':'file','reply_to':101,'file_id':'file-1','stream_id':'source-a'}
+    assert restarted.pending()['body']=={'type':'file','mode':'proactive','target':'alice','file_id':'file-1','stream_id':'source-a'}
 
 
 def test_interrupted_generation_is_marked_started_to_avoid_duplicate_generation(tmp_path):

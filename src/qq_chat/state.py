@@ -92,6 +92,7 @@ class ChatState:
             selected=media or message_text(event)
             explicit=chat_text(event.get('content'))
             minimal.update(chat_policy='purpose-v1',chat_input=selected,chat_media='image-v1' if media else None,
+                           chat_delivery='proactive-image-v1' if media else None,
                            chat_memory_action=memory_action(event),
                            chat_help=event.get('scene')=='c2c' and explicit is not None
                                and not explicit.strip() and not event.get('attachments'))
@@ -118,9 +119,14 @@ class ChatState:
 
     def set_file_answer(self,eid,file_id,filename='generated.png',content_type='image/png'):
         with self.connect() as db:
-            row=db.execute('SELECT media_file_id FROM jobs WHERE eid=?',(eid,)).fetchone()
+            row=db.execute('SELECT media_file_id,event FROM jobs WHERE eid=?',(eid,)).fetchone()
             file_id=row['media_file_id'] or file_id
-            value={'type':'file','reply_to':eid,'file_id':file_id}
+            event=json.loads(row['event'])
+            value={'type':'file','file_id':file_id}
+            if event.get('chat_delivery')=='proactive-image-v1':
+                value.update(mode='proactive',target=event['sender'])
+            else:
+                value['reply_to']=eid
             stream_id=self._get(db,'stream_id')
             if stream_id: value['stream_id']=stream_id
             db.execute('UPDATE jobs SET body=?,memory_update=NULL WHERE eid=? AND body IS NULL',

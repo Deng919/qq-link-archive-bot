@@ -293,3 +293,19 @@ $env:PYTHONUTF8='1'
 运行 `D:\CodexTools\python\Scripts\python.exe D:\Cache\QQReplyWindow-20261107\verify_window.py` 成功：模拟中转接受10分钟前的消息并sent，61分钟前的消息返回409/reply_expired；模拟聊天读取3600秒预算，对10分钟前的生图请求完成一次生成、一次上传、一次文件发送并sent。未调用真实Cockpit生图或向QQ发消息。此次不改源码，未重跑前次193项完整回归。
 
 确认聊天无pending及中转无队列任务、核实解释器/模块/配置路径后，仅重启中转和聊天，Cockpit进程保持。运行状态接口实际返回 `reply_seconds=3600`、QQ在线；两实例锁持有、pending为0、模块可见窗口0。脚本与结果位于 `D:\Cache\QQReplyWindow-20261107`。原有QQ上传错误 `qq_200_None` 在窗口仍充足时发生；此次延长预算未验证或修复该上传错误。
+
+## 2026-11-07：QQ真实上传修复与生图主动完成通知（中转0.2.3 / 聊天0.9.0）
+
+用户再次报告发图失败，并选择、确认“生图/任务完成后主动通知”。运行接口确认3600秒预算已生效，最新图片仍为 `qq_200_None`。只输出字段结构和安全数字的真实预上传探测确认：HTTP200约1秒，分片index从1开始，旧代码只接受从0开始，因此将成功响应判作错误。编号0/1兼容及无效/混合/布尔索引用例先复现2项失败，修复后通过；分片确认使用服务端原始index。
+
+实际PUT又被本机非公网DNS解析结果拒绝。保留公网地址/TLS保护，依据QQ官方[文件上传接口](https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_users_user_openid_files.post.html)对不超过5,000,000字节PNG/JPEG采用file_data base64直传，srv_send_msg固定false。2项直传回归先观察旧分片调用失败，再实现。真实1144069字节合成PNG经生产QQClient.upload成功取得file_info、ttl=86400，约0.87秒；真实QQ测试消息发送0条，未输出token、接收人、签名URL或file_info内容。大文件仍走安全分片，当前本机非公网DNS是已知可用性限制，不能表述为已验证可上传大文件。
+
+新生图任务持久chat_delivery标记，完成后主动发最终图片，target固定任务sender、无reply_to；保留stream_id、原体原键重试及request_id只查询，不在未知时更换模式。旧pending保持原交付方式，图片不写入对话或情感历史。开始前仍检查原消息时效；总任务预算固定jobs.created加3600秒，不因恢复或完成生成而刷新。任务预算过期且无request_id时不再POST，有body为unknown、无body为failed；已知request_id给予5秒查询恢复。独立审查复现的预算刷新问题由2项失败测试覆盖并修复，最终复查无剩余Critical/Important。
+
+完成通知专项11项通过（17.26秒），包含真实本地中转API配FakeQQ的主动文件发送/幂等、原接收人、越过被动窗口、旧任务恢复、授权拒绝后文字继续、unknown不切换模式、总预算及已知回执恢复。此前首轮完整212项通过属于预算修复前结果，发布版最终完整回归记录另见下文。
+
+发布版最终完整 **215 passed in 187.41s**。命令：`D:\CodexTools\python\Scripts\python.exe -u -m pytest -q --tb=short -o cache_dir=D:/Cache/QQUploadRepair-20261107/pytest-cache --basetemp=D:/Cache/QQUploadRepair-20261107/release-final`；日志 `D:\Cache\QQUploadRepair-20261107\release-final.log`。预算修复后的聊天EXE已重新构建后再部署；中转源码在其成功真实上传验证后未再改变。
+
+中转0.2.3与聊天0.9.0构建及两份EXE帮助均退出0。产物分别为 `D:\Desktop\AI\qq-link-archive-bot\dist\0.2.3\QQMessageRelay\QQMessageRelay.exe`（SHA256 `2ae1be7d66615e82c0fa6b9b73bb1994a1e63a00ca674fce9d405632335c19db`）及 `D:\Desktop\AI\qq-link-archive-bot\dist\chat-0.9.0\QQCockpitChat\QQCockpitChat.exe`（SHA256 `88473923bb5f944c1539b06c47c59e7b9ce571f51517ce1384d596576491188c`）。启动器同步新版。仅重启已核实空闲的中转/聊天，部署观察QQ在线、接口200、pending为0、两实例锁持有、模块无窗口、原3600秒配置和凭据/历史保留，Cockpit进程未变。
+
+材料目录 `D:\Cache\QQUploadRepair-20261107`；构建缓存为 `D:\Cache\QQMessageRelay-20261105\package\0.2.3` 与 `D:\Cache\QQChatModule-20261105\package\0.9.0`。真实主动收图效果及QQ客户端接收开关由用户新请求验收，本轮没有主动发测试消息，也不补发旧失败图片。其他业务任务执行器尚未接入。

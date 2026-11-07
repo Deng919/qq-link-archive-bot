@@ -1,3 +1,3 @@
 """Independent Cockpit chat consumer of the QQ relay HTTP API."""
 
-__version__ = '0.8.1'
+__version__ = '0.9.0'

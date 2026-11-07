@@ -27,6 +27,7 @@ class Servers:
         self.drop_post=False; self.hold_ai=False; self.gap=False; self.gap_sent=False
         self.image_calls=[]; self.image_status=200; self.image_data=b'\x89PNG\r\n\x1a\nfake-png'
         self.image_raw=None; self.drop_image=False
+        self.image_delay=0
         self.uploads=[]; self.upload_status=201; self.drop_upload=False; self.bad_upload=False
         self.latest=100; self.reply_seconds=240; self.send_status=202; self.stream_id='source-a'
 
@@ -55,6 +56,7 @@ class Servers:
 
     async def image(self,request):
         self.image_calls.append(await request.json())
+        if self.image_delay: await asyncio.sleep(self.image_delay)
         if self.drop_image:
             request.transport.close()
             return web.Response()
@@ -79,7 +81,7 @@ class Servers:
         self.posts.append((key,body))
         if self.send_status!=202:
             return web.json_response({'error':'target_not_allowed'},status=self.send_status)
-        row=self.outgoing.setdefault(key,dict(request_id='request-'+str(body['reply_to']),state=self.send_state))
+        row=self.outgoing.setdefault(key,dict(request_id='request-'+str(body.get('reply_to',101+len(self.outgoing))),state=self.send_state))
         if self.drop_post:
             self.drop_post=False; request.transport.close()
             return web.Response()

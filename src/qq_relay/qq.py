@@ -1,5 +1,6 @@
 """QQ API v2 and a heartbeat-aware, resumable single-shard gateway."""
 import asyncio
+import base64
 from contextlib import suppress
 import json
 import hashlib
@@ -119,22 +120,37 @@ class QQClient:
         base = f'https://api.bot.qq.com/v2/users/{quote(owner, safe="")}'
         async def call(suffix, body):
             return await self._json('POST', base + suffix, headers={'Authorization': f'QQBot {await self.token()}'}, json=body)
+        if kind == 1 and size <= 5_000_000:
+            raw = await asyncio.to_thread(path.read_bytes)
+            if len(raw) != size:
+                raise QQError(200)
+            result = await call('/files', {'file_type': kind, 'file_name': name,
+                'file_data': base64.b64encode(raw).decode('ascii'), 'srv_send_msg': False})
+            if not isinstance(result.get('file_info'), str) or not result['file_info']:
+                raise QQError(200)
+            return result
         prepared = await call('/upload_prepare', {'file_type': kind, 'file_size': str(size), 'file_name': name,
                          'md5': md5, 'sha1': sha1, 'md5_10m': first})
         parts = prepared.get('parts')
         if not prepared.get('upload_id') or not isinstance(parts, list) or not 1 <= len(parts) <= 4096:
             raise QQError(200)
+        first_index = parts[0].get('index') if isinstance(parts[0], dict) else None
+        if type(first_index) is not int or first_index not in (0, 1):
+            raise QQError(200)
         remaining = size
         with path.open('rb') as stream:
             for index, part in enumerate(parts):
+                if (not isinstance(part, dict) or type(part.get('index')) is not int
+                        or part['index'] != first_index + index):
+                    raise QQError(200)
                 amount = int(part.get('block_size', prepared.get('block_size', 0)))
-                if part.get('index') != index or not 0 < amount <= min(remaining, 16*1024*1024):
+                if not 0 < amount <= min(remaining, 16*1024*1024):
                     raise QQError(200)
                 block = await asyncio.to_thread(stream.read, amount)
                 if len(block) != amount:
                     raise QQError(200)
                 await asyncio.to_thread(put_part, part['presigned_url'], block)
-                await call('/upload_part_finish', {'upload_id': prepared['upload_id'], 'part_index': index,
+                await call('/upload_part_finish', {'upload_id': prepared['upload_id'], 'part_index': part['index'],
                             'block_size': str(amount), 'md5': hashlib.md5(block).hexdigest()})
                 remaining -= amount
         if remaining:

@@ -21,7 +21,8 @@ def test_send_preserves_payload_and_returns_receipt_after_retry():
     assert seen[1]['content'] == '  version 1.2 https://example.com\n'
 
 
-def test_upload_sends_exact_parts_then_merges(tmp_path, monkeypatch):
+@pytest.mark.parametrize('first_index',[0,1])
+def test_upload_sends_exact_parts_then_merges(tmp_path, monkeypatch,first_index):
     from qq_relay import qq
     source = tmp_path / 'file.bin'
     source.write_bytes(b'abcdef')
@@ -35,8 +36,8 @@ def test_upload_sends_exact_parts_then_merges(tmp_path, monkeypatch):
         calls.append((request.url.path, body))
         if request.url.path.endswith('upload_prepare'):
             return httpx.Response(200, json={'upload_id': 'upload-1', 'block_size': '3', 'parts': [
-                {'index': 0, 'block_size': '3', 'presigned_url': 'https://example.com/part0'},
-                {'index': 1, 'block_size': '3', 'presigned_url': 'https://example.com/part1'}]})
+                {'index': first_index, 'block_size': '3', 'presigned_url': 'https://example.com/part0'},
+                {'index': first_index+1, 'block_size': '3', 'presigned_url': 'https://example.com/part1'}]})
         return httpx.Response(200, json={'file_info': 'opaque-media', 'ttl': 300} if request.url.path.endswith('/files') else {})
     async def run():
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
@@ -44,8 +45,79 @@ def test_upload_sends_exact_parts_then_merges(tmp_path, monkeypatch):
     assert asyncio.run(run())['file_info'] == 'opaque-media'
     assert [block for _, block in put] == [b'abc', b'def']
     assert calls[0][1]['file_size'] == '6'
-    assert [body['part_index'] for path, body in calls if path.endswith('upload_part_finish')] == [0, 1]
+    assert [body['part_index'] for path, body in calls if path.endswith('upload_part_finish')] == [first_index,first_index+1]
     assert calls[-1][1]['srv_send_msg'] is False
+
+
+@pytest.mark.parametrize('indexes',[[2,3],[0,0],[1,1],[0,2],[1,0],[True,2],[0,True]])
+def test_upload_rejects_invalid_or_mixed_part_indexes(tmp_path,monkeypatch,indexes):
+    from qq_relay import qq
+    source=tmp_path/'file.bin'; source.write_bytes(b'abcdef')
+    calls=[]
+    monkeypatch.setattr(qq,'put_part',lambda url,block:None)
+    def handler(request):
+        if request.url.path.endswith('getAppAccessToken'):
+            return httpx.Response(200,json={'access_token':'fake-token','expires_in':7200})
+        calls.append(request.url.path)
+        if request.url.path.endswith('upload_prepare'):
+            return httpx.Response(200,json={'upload_id':'upload-1','block_size':'3','parts':[
+                {'index':value,'block_size':'3','presigned_url':'https://example.com/part'+str(offset)}
+                for offset,value in enumerate(indexes)]})
+        return httpx.Response(200,json={'file_info':'opaque-media'})
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            with pytest.raises(qq.QQError):
+                await qq.QQClient('app','secret',client=client).upload('alice',source,'file.bin','application/octet-stream')
+    asyncio.run(run())
+    assert not any(path.endswith('/files') for path in calls)
+
+
+@pytest.mark.parametrize('mime',['image/png','image/jpeg'])
+def test_small_image_uses_direct_data_upload_without_signed_part_dns(tmp_path,monkeypatch,mime):
+    import base64
+    from qq_relay import qq
+    raw=b'synthetic-image-bytes'
+    source=tmp_path/'image'; source.write_bytes(raw)
+    requests=[]
+    def no_part(*args): pytest.fail('Small image must not use signed storage URLs')
+    monkeypatch.setattr(qq,'put_part',no_part)
+    def handler(request):
+        if request.url.path.endswith('getAppAccessToken'):
+            return httpx.Response(200,json={'access_token':'fake-token','expires_in':7200})
+        requests.append((request.url.path,json.loads(request.content)))
+        assert request.url.path.endswith('/files')
+        return httpx.Response(200,json={'file_info':'direct-media','ttl':86400})
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await qq.QQClient('app','secret',client=client).upload('alice',source,'generated.png',mime)
+    assert asyncio.run(run())['file_info']=='direct-media'
+    assert len(requests)==1
+    body=requests[0][1]
+    assert base64.b64decode(body['file_data'],validate=True)==raw
+    assert body['file_type']==1 and body['srv_send_msg'] is False
+    assert body['file_name']=='generated.png' and 'upload_id' not in body
+
+
+def test_large_image_uses_parts_instead_of_oversized_direct_data(tmp_path,monkeypatch):
+    from qq_relay import qq
+    raw=b'x'*5_000_001
+    source=tmp_path/'large.png'; source.write_bytes(raw)
+    puts=[]; calls=[]
+    monkeypatch.setattr(qq,'put_part',lambda url,block:puts.append(block))
+    def handler(request):
+        if request.url.path.endswith('getAppAccessToken'):
+            return httpx.Response(200,json={'access_token':'fake-token','expires_in':7200})
+        body=json.loads(request.content); calls.append(body)
+        if request.url.path.endswith('upload_prepare'):
+            return httpx.Response(200,json={'upload_id':'large-upload','block_size':'5000001','parts':[
+                {'index':1,'block_size':'5000001','presigned_url':'https://example.com/part1'}]})
+        return httpx.Response(200,json={'file_info':'large-media'} if request.url.path.endswith('/files') else {})
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await qq.QQClient('app','secret',client=client).upload('alice',source,'large.png','image/png')
+    assert asyncio.run(run())['file_info']=='large-media'
+    assert puts==[raw] and all('file_data' not in body for body in calls)
+    assert calls[-1]['upload_id']=='large-upload' and calls[-1]['srv_send_msg'] is False
 
 
 def test_gateway_uses_durable_checkpoint_and_commits_ready(tmp_path):

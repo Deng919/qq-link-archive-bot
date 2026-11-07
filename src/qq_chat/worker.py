@@ -75,6 +75,7 @@ def client(url,key):
 
 
 MAX_IMAGE_BYTES=20*1024*1024
+IMAGE_TASK_SECONDS=3600
 
 
 def checked_image(raw,mime=None):
@@ -179,7 +180,7 @@ class ChatWorker:
         return received+self.reply_seconds
 
     async def prepare_image(self,row,relay,ai,expiry):
-        eid=row['eid']; text=row['event']['chat_input']
+        eid=row['eid']; event=row['event']; text=event['chat_input']
         self.emit('state','generating')
         try:
             if row.get('media_file_id'):
@@ -200,7 +201,8 @@ class ChatWorker:
             else:
                 self.state.set_media_started(eid)
                 result=await request_json(ai,'POST','images/generations',label='ai',deadline=expiry,
-                    attempts=1,max_response_bytes=32*1024*1024,timeout_seconds=self.reply_seconds,
+                    attempts=1,max_response_bytes=32*1024*1024,
+                    timeout_seconds=IMAGE_TASK_SECONDS if event.get('chat_delivery')=='proactive-image-v1' else self.reply_seconds,
                     json={'model':'gpt-image-2.5','prompt':text,'size':'1024x1024','n':1})
                 raw,mime=await image_payload(result,expiry)
                 extension={'image/png':'png','image/jpeg':'jpg','image/webp':'webp','image/gif':'gif'}[mime]
@@ -228,6 +230,7 @@ class ChatWorker:
     async def process(self,relay,ai):
         row=self.state.pending(); event=row['event']; eid=row['eid']
         text=event.get('chat_input')
+        proactive_image=event.get('chat_delivery')=='proactive-image-v1' and event.get('chat_media')=='image-v1'
         try:
             if event.get('chat_policy')!='purpose-v1':
                 if not row['request_id']:
@@ -237,9 +240,14 @@ class ChatWorker:
                 # cached receipts, controls or business answers during upgrade.
                 expiry=time.time()
             else:
-                expiry=self.expiry(event)
+                reply_expiry=self.expiry(event)
+                expiry=row['created']+IMAGE_TASK_SECONDS if proactive_image else reply_expiry
+                if proactive_image and expiry<=time.time() and not row['request_id']:
+                    self.state.finish(eid,'unknown' if row['body'] else 'failed','image_task_expired')
+                    return
                 if row['body'] is None:
-                    if expiry<=time.time(): self.state.finish(eid,'skipped','reply_expired'); return
+                    if reply_expiry<=time.time() and not (proactive_image and row.get('media_started')):
+                        self.state.finish(eid,'skipped','reply_expired'); return
                     if event.get('chat_media')=='image-v1':
                         await self.prepare_image(row,relay,ai,expiry)
                     elif event.get('chat_help'):
@@ -270,7 +278,7 @@ class ChatWorker:
             self.emit('state','sending')
             # A saved answer may already have been accepted before a crash. Retry
             # exactly that body/key even after expiry so the relay can return it.
-            deadline=max(expiry,time.time()+5)
+            deadline=max(expiry,time.time()+5) if row['request_id'] or not proactive_image else expiry
             if row['request_id']:
                 result=await request_json(relay,'GET','v1/messages/'+row['request_id'],label='relay',deadline=deadline)
             else:

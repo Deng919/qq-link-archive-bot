@@ -3,7 +3,7 @@ Dim shell, files, root, exe, python, command
 Set shell = CreateObject("WScript.Shell")
 Set files = CreateObject("Scripting.FileSystemObject")
 root = files.GetParentFolderName(WScript.ScriptFullName)
-exe = root & "\dist\0.2.2\QQMessageRelay\QQMessageRelay.exe"
+exe = root & "\dist\0.2.3\QQMessageRelay\QQMessageRelay.exe"
 If files.FileExists(exe) Then
     command = Chr(34) & exe & Chr(34)
 Else
