@@ -11,6 +11,12 @@ from test_chat_worker import harness,message,until
     ('帮我做张桌面壁纸：雪山和湖', '桌面壁纸：雪山和湖'),
     ('/image 一只在月球喝茶的兔子', '一只在月球喝茶的兔子'),
     ('帮我做个头像：蓝色的小猫', '头像：蓝色的小猫'),
+    ('你给我画一只猫', '猫'),
+    ('给我画一只猫', '猫'),
+    ('你帮我画一只猫', '猫'),
+    ('请你给我画一只猫', '猫'),
+    ('请画一只猫', '猫'),
+    ('你画一只猫', '猫'),
 ])
 def test_explicit_image_requests_extract_prompt(content,want):
     from qq_chat.commands import image_prompt
@@ -22,6 +28,8 @@ def test_explicit_image_requests_extract_prompt(content,want):
     '/image', '/image   ', '生成图片',
     '生成一个报告', '做一个计划', '制作一套复习计划', '画个重点',
     '生成一个关于图像分类的报告', '做一个包含图片的复习计划',
+    '你给我生成一个关于图像分类的报告', '请你帮我做一个包含图片的复习计划',
+    '你会画一只猫吗', '你给我画的猫很可爱', '请不要画一只猫',
 ])
 def test_ambiguous_or_empty_image_requests_do_not_call_image_api(content):
     from qq_chat.commands import image_prompt
@@ -59,10 +67,11 @@ def test_image_prompt_is_bounded():
     assert result is None
 
 
-def test_image_request_generates_once_uploads_and_sends_file(tmp_path):
+@pytest.mark.parametrize('content',['生成一张雨夜里的猫','你给我画一只猫'])
+def test_image_request_generates_once_uploads_and_sends_file(tmp_path,content):
     async def run():
         async with harness(tmp_path) as (s,w,notices,task):
-            s.events.append(message(101,'生成一张雨夜里的猫'))
+            s.events.append(message(101,content))
             await until(lambda:w.state.cursor==101)
             assert len(s.image_calls)==1
             assert s.image_calls[0]['model']=='gpt-image-2.5'

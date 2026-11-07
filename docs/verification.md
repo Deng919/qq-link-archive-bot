@@ -273,3 +273,15 @@ $env:PYTHONUTF8='1'
 部署先核实旧聊天解释器、模块、配置路径且pending为0；只重启该聊天实例，中转与Cockpit保持运行。原配置、读取位置、历史及情感摘要保留；新增jobs可空媒体列支持恢复。部署观察：聊天0.8.0运行、实例锁持有、pending为0、中转鉴权200且QQ在线、Cockpit模型接口200、聊天可见窗口0，中转与Cockpit原进程保持运行。实际QQ图片送达仍需用户发送新生图消息验收，本轮未主动向真实QQ发图，不补发旧消息。
 
 临时测试、独立审查、合成状态、构建日志和部署辅助材料在 `D:\Cache\QQChatImage-20261107`，构建缓存在 `D:\Cache\QQChatModule-20261105\package\0.8.0`。本机候选字节仅用于恢复，在聊天数据目录的generated-images中暂存，成功上传或终态后清理。上传回执丢失可能留下中转内未引用文件，由其既有保留策略清理；本模块不自动重试上传或付费生图。配置、凭据、数据库、图片、日志、缓存和EXE均不提交Git。
+
+## 2026-11-07：自然生图前缀漏识别修复（聊天0.8.1）
+
+用户截图显示明确绘画请求被回复成文字画。根因为图片入口只允许空前缀或“帮我”，含第二人称、礼貌用语及“给我”的请求未进入图片链路。运行清单确认后台为0.8.0。增加上述可选前缀，保留主体限制、附件限制和单次生成策略；未改动中转API或Cockpit调用方式。
+
+先加入6项前缀解析用例及原句的真实worker/模拟HTTP文件链路用例，观察7项预期失败（解析None、图片调用0次）；修改后图片专项 **51 passed in 29.11s**。新增非生图用例覆盖同前缀的报告/计划、能力询问、图片评价和否定请求。
+
+完整仓库回归 **193 passed in 167.52s**，命令：`D:\CodexTools\python\Scripts\python.exe -m pytest -q --tb=short -o cache_dir=D:/Cache/QQChatImageIntent-20261107/pytest-cache --basetemp=D:/Cache/QQChatImageIntent-20261107/full`；输出保存在同缓存目录的 `full.log`。
+
+构建脚本退出0，0.8.1 EXE `--help`退出0。产物 `D:\Desktop\AI\qq-link-archive-bot\dist\chat-0.8.1\QQCockpitChat\QQCockpitChat.exe`，SHA256 `9cbb1402ff0602af23f2b384a70c6993a28e16de18940ad39aae7a7aa3d7284b`。启动器同步0.8.1。部署只重启已验证路径和模块、无pending的聊天实例；观察版本0.8.1、实例锁持有、pending为0、QQ在线、中转和Cockpit接口200、聊天可见窗口0，中转与Cockpit进程未变。配置、历史和情感摘要保留。
+
+本轮未调用真实付费生图，也未向真实QQ发送测试消息；当前前缀修复通过模拟HTTP验证完整生成/上传/发送路径，真实Cockpit图片接口沿用0.8.0的历史验证，QQ真实图片送达待用户新消息验收。日志、部署辅助脚本及结果在 `D:\Cache\QQChatImageIntent-20261107`，构建缓存在 `D:\Cache\QQChatModule-20261105\package\0.8.1`。

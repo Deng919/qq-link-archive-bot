@@ -21,7 +21,7 @@ def memory_action(event):
     return {'查看情感记忆':'show','清除情感记忆':'clear'}.get(text)
 
 
-IMAGE_PREFIX=re.compile(r'^(?:(?P<command>/image)\s+|(?:帮我\s*)?(?P<verb>生成|画|制作|做)\s*(?P<quantity>一张|一幅|一个|一只|一名|一位|一条|一座|一间|一栋|一套|一组|个|张|幅)\s*)',re.IGNORECASE)
+IMAGE_PREFIX=re.compile(r'^(?:(?P<command>/image)\s+|(?:请\s*)?(?:你\s*)?(?:(?:帮我|给我)\s*)?(?P<verb>生成|画|制作|做)\s*(?P<quantity>一张|一幅|一个|一只|一名|一位|一条|一座|一间|一栋|一套|一组|个|张|幅)\s*)',re.IGNORECASE)
 IMAGE_SUBJECT=re.compile(r'(?:图片|图像|插画|头像|壁纸|海报|封面|图标|表情包|照片|logo)$',re.IGNORECASE)
 
 
