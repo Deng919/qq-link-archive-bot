@@ -285,3 +285,11 @@ $env:PYTHONUTF8='1'
 构建脚本退出0，0.8.1 EXE `--help`退出0。产物 `D:\Desktop\AI\qq-link-archive-bot\dist\chat-0.8.1\QQCockpitChat\QQCockpitChat.exe`，SHA256 `9cbb1402ff0602af23f2b384a70c6993a28e16de18940ad39aae7a7aa3d7284b`。启动器同步0.8.1。部署只重启已验证路径和模块、无pending的聊天实例；观察版本0.8.1、实例锁持有、pending为0、QQ在线、中转和Cockpit接口200、聊天可见窗口0，中转与Cockpit进程未变。配置、历史和情感摘要保留。
 
 本轮未调用真实付费生图，也未向真实QQ发送测试消息；当前前缀修复通过模拟HTTP验证完整生成/上传/发送路径，真实Cockpit图片接口沿用0.8.0的历史验证，QQ真实图片送达待用户新消息验收。日志、部署辅助脚本及结果在 `D:\Cache\QQChatImageIntent-20261107`，构建缓存在 `D:\Cache\QQChatModule-20261105\package\0.8.1`。
+
+## 2026-11-07：本机回复预算放宽为1小时（仅配置）
+
+用户要求放宽图片生成后的上传/回复窗口。本机 `data/desktop-settings.json` 的 `reply_seconds` 从240改为3600；其余配置字段保持相同，不改源码默认、凭据、聊天记录、游标或情感摘要。官方[单聊消息接口](https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_users_user_openid_messages.post.html)和[概述](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/overview.html)正文均写单聊被动有效期60分钟，但参数表仍写msg_id有效5分钟，存在冲突，已向用户说明。该调整放宽本地限制，未证明平台能接受超过5分钟的实际回复；完全无限等待未实现。
+
+运行 `D:\CodexTools\python\Scripts\python.exe D:\Cache\QQReplyWindow-20261107\verify_window.py` 成功：模拟中转接受10分钟前的消息并sent，61分钟前的消息返回409/reply_expired；模拟聊天读取3600秒预算，对10分钟前的生图请求完成一次生成、一次上传、一次文件发送并sent。未调用真实Cockpit生图或向QQ发消息。此次不改源码，未重跑前次193项完整回归。
+
+确认聊天无pending及中转无队列任务、核实解释器/模块/配置路径后，仅重启中转和聊天，Cockpit进程保持。运行状态接口实际返回 `reply_seconds=3600`、QQ在线；两实例锁持有、pending为0、模块可见窗口0。脚本与结果位于 `D:\Cache\QQReplyWindow-20261107`。原有QQ上传错误 `qq_200_None` 在窗口仍充足时发生；此次延长预算未验证或修复该上传错误。
