@@ -64,4 +64,4 @@
 
 `check` 仅发送固定AI连接测试文字，不读取QQ消息。密钥可从加密配置读取或由 `QQ_CHAT_RELAY_KEY` / `COCKPIT_API_KEY` 环境变量提供；`QQ_CHAT_AI_URL` / `QQ_CHAT_MODEL` 可覆盖AI地址和模型。
 
-构建产物在 `dist/chat-0.8.1/QQCockpitChat/`，可重建缓存在 `D:\Cache\QQChatModule-20261105\package\0.8.0`。本轮临时验证材料放在 `D:\Cache\QQChatImage-20261107`。后台沿用原配置和无窗口运行方式，部署时只操作核实身份的本模块空闲进程。
+构建产物在 `dist/chat-0.8.1/QQCockpitChat/`，可重建缓存在 `D:\Cache\QQChatModule-20261105\package\0.8.1`。本轮临时验证材料放在 `D:\Cache\QQChatImageIntent-20261107`。后台沿用原配置和无窗口运行方式，部署时只操作核实身份的本模块空闲进程。
