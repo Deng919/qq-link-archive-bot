@@ -309,3 +309,19 @@ $env:PYTHONUTF8='1'
 中转0.2.3与聊天0.9.0构建及两份EXE帮助均退出0。产物分别为 `D:\Desktop\AI\qq-link-archive-bot\dist\0.2.3\QQMessageRelay\QQMessageRelay.exe`（SHA256 `2ae1be7d66615e82c0fa6b9b73bb1994a1e63a00ca674fce9d405632335c19db`）及 `D:\Desktop\AI\qq-link-archive-bot\dist\chat-0.9.0\QQCockpitChat\QQCockpitChat.exe`（SHA256 `88473923bb5f944c1539b06c47c59e7b9ce571f51517ce1384d596576491188c`）。启动器同步新版。仅重启已核实空闲的中转/聊天，部署观察QQ在线、接口200、pending为0、两实例锁持有、模块无窗口、原3600秒配置和凭据/历史保留，Cockpit进程未变。
 
 材料目录 `D:\Cache\QQUploadRepair-20261107`；构建缓存为 `D:\Cache\QQMessageRelay-20261105\package\0.2.3` 与 `D:\Cache\QQChatModule-20261105\package\0.9.0`。真实主动收图效果及QQ客户端接收开关由用户新请求验收，本轮没有主动发测试消息，也不补发旧失败图片。其他业务任务执行器尚未接入。
+
+## 2026-11-07：正常对话中的可执行生图动作（聊天0.10.0）
+
+用户截图显示明确绘画指令已收到猫图，确认0.9.0的图片与主动发送链路实际可用；其他自然说法仍被当作文字，模型否认工具。源码复现：本地正则只识别部分开头，正常回复封装只有reply/emotional_memory，模型没有可执行的生图字段。此次保留明确入口，在原来一次正常Cockpit调用中加入可空image_prompt动作，验证非空字符串、8000字符和UTF-8后先持久化动作，再复用图片生成/上传/主动交付；候选reply和情感更新均不发送/保存。兼容旧两字段文字JSON，图片动作允许空reply，普通空reply仍失败。
+
+新事件保存附件布尔标记，附件编辑和旧事件缺少标记时保守拒绝模型动作。状态背景仅提供同conversation最新3个终态图片的state，不包含提示词、图片、账号或文件/请求ID；用于纠正旧的无工具能力自述和回答送达情况，不表示模型看过图片。
+
+先新增15项用例全部观察旧实现失败。修复后补一项跨被动窗口恢复用例，复现已接受动作尚未开始生图时重启被skip；原子持久chat_image_accepted后修复，仍沿用原created加3600预算，未接受旧消息仍检查原时效。最终语义专项 **16 passed in 25.44s**，覆盖完整模拟图片链路、非法类型/空白/超长/Unicode、附件、持久动作恢复和状态隔离。最终独立复核无剩余Critical/Important。
+
+真实Cockpit文字动作验证：3项自然生图要求（含合成历史错误工具否认）均返回可执行动作，经模拟图片/中转完成；能力询问、普通图像概念解释、取消请求均无动作；对已有sent状态的追问也正常文字回应且不否认生图能力。共7项真实文字调用案例通过，真实付费生图0次、QQ测试消息0条。前6项报告在 `cockpit-actions.json`，最后1项在 `cockpit-delivery.json`。合成种子曾因未固定发送体即finish(sent)失败，修正测试夹具后单独验证通过，该失败不作为产品故障；发布版最终回归另见下文。
+
+0.10.0最终构建及EXE帮助退出0，产物 `D:\Desktop\AI\qq-link-archive-bot\dist\chat-0.10.0\QQCockpitChat\QQCockpitChat.exe`，SHA256 `e9e03d82c942cc394cc2819441f5425deab57e6f885b7746ed0a36f7d1e5c0ff`。材料目录 `D:\Cache\QQSemanticImage-20261107`，构建缓存 `D:\Cache\QQChatModule-20261105\package\0.10.0`。新语义说法在真实QQ的收图由用户新请求验收；不补发旧失败图片或额外读取历史私有消息。
+
+仅重启已核实解释器、模块、配置路径且无pending的聊天进程，保留配置/历史/情感摘要；中转与Cockpit原进程不变。部署观察：聊天0.10.0、QQ在线、接口鉴权200、实例锁持有、pending为0、聊天可见窗口0。部署结果在同目录 `deployment.json`。本轮最终完整回归记录如下。
+
+发布版最终 **231 passed in 209.01s**。命令：`D:\CodexTools\python\Scripts\python.exe -u -m pytest -q --tb=short -o cache_dir=D:/Cache/QQSemanticImage-20261107/pytest-cache --basetemp=D:/Cache/QQSemanticImage-20261107/final-verified`。最终日志为 `D:\Cache\QQSemanticImage-20261107\final-verified.log`，包含原有中转、图片、主动交付、情感/文字和本次16项语义用例。

@@ -93,6 +93,7 @@ class ChatState:
             explicit=chat_text(event.get('content'))
             minimal.update(chat_policy='purpose-v1',chat_input=selected,chat_media='image-v1' if media else None,
                            chat_delivery='proactive-image-v1' if media else None,
+                           chat_has_attachments=bool(event.get('attachments')),
                            chat_memory_action=memory_action(event),
                            chat_help=event.get('scene')=='c2c' and explicit is not None
                                and not explicit.strip() and not event.get('attachments'))
@@ -107,6 +108,26 @@ class ChatState:
             value=dict(row); value['event']=json.loads(value['event']); value['body']=json.loads(value['body']) if value['body'] else None
             value['key']=value.pop('ikey')
             return value
+
+    def set_image_request(self,eid,prompt):
+        with self.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            row=db.execute('SELECT event,body,request_id FROM jobs WHERE eid=?',(eid,)).fetchone()
+            if not row or row['body'] is not None or row['request_id']:
+                raise ValueError('image_action_already_fixed')
+            event=json.loads(row['event'])
+            if event.get('chat_has_attachments',True): raise ValueError('image_reference_unsupported')
+            if event.get('chat_media')=='image-v1': return
+            event.update(chat_input=prompt,chat_media='image-v1',chat_delivery='proactive-image-v1',
+                         chat_image_accepted=True)
+            db.execute('UPDATE jobs SET event=?,memory_update=NULL WHERE eid=?',(json.dumps(event,ensure_ascii=False),eid))
+
+    def image_results(self,event):
+        with self.connect() as db:
+            rows=db.execute("SELECT state FROM jobs WHERE conversation=? AND state!='pending' "
+                            "AND json_extract(event,'$.chat_media')='image-v1' ORDER BY eid DESC LIMIT 3",
+                            (conversation(event),)).fetchall()
+            return [{'state':row['state']} for row in rows]
 
     def set_answer(self,eid,answer,memory=None):
         with self.connect() as db:

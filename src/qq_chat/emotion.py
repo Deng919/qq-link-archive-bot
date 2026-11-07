@@ -20,8 +20,14 @@ def memory_prompt(saved):
         '模块已提供本机持久情感记忆：摘要可跨最近10轮和重启保留，下一次对话会继续读入。'
         '本次候选在回复确认送达后保存；角色提示词中旧的记忆能力描述以本模块为准。'
         '可自然表示会记下重要经历，不要误称只能在当前对话记住，也不承诺永久或逐字记住。'
-        '本次以JSON对象返回，只有reply和emotional_memory两个字段，不使用代码围栏。'
+        '本次以JSON对象返回reply、emotional_memory和image_prompt三个字段，不使用代码围栏。'
         'reply是给用户的自然纯文本回答；不要向用户展示JSON、内部摘要或记忆更新过程。'
+        'image_prompt平时为null；用户明确要求生成图片时，为交给生图接口的完整图片描述字符串，'
+        '不超过8000字符，此时reply可以为空，emotional_memory为null。'
+        '这就是可执行的生图入口，程序会真正生成并主动发图片；不要说没有生图工具或只给文字画。'
+        '结合当前用户请求与前文理解生图意图，支持随机图片、角色自己的形象、自然前缀和调用生图工具等说法。'
+        '仅询问能力、讨论图片、报告/计划、否定或引用中的请求不调用生图；带参考附件的编辑暂不支持。'
+        '图片描述只包含用户要画的内容，不能附带情感摘要、聊天原文、账号或内部机制。'
         'emotional_memory为更新后的完整情感摘要字符串，没有重要变化时为null。'
         '结合旧摘要、本次输入、近期对话与本次reply，记录用户明确表达的情绪、偏好、重要经历，'
         '六儿在实际对话中表达的相处感受，以及共同经历、约定和有依据的关系变化。'
@@ -43,10 +49,16 @@ def decode_reply(content):
     except (TypeError,ValueError,RecursionError):
         raise ValueError('ai_invalid_reply_format') from None
     if not isinstance(result,dict): raise ValueError('ai_invalid_reply_format')
+    image=result.get('image_prompt')
+    if image is not None:
+        if not isinstance(image,str) or not image.strip() or len(image)>8000:
+            raise ValueError('ai_invalid_image_request')
+        try: image.encode('utf-8')
+        except UnicodeError: raise ValueError('ai_invalid_image_request') from None
     reply=result.get('reply')
     if not isinstance(reply,str): raise ValueError('ai_invalid_reply_format')
-    if not reply.strip(): raise ValueError('ai_empty_answer')
+    if not reply.strip() and image is None: raise ValueError('ai_empty_answer')
     try: size=len(reply.encode('utf-8'))
     except UnicodeError: raise ValueError('ai_invalid_answer') from None
     if size>16000: raise ValueError('ai_answer_too_long')
-    return reply,valid_memory(result.get('emotional_memory'))
+    return reply,valid_memory(result.get('emotional_memory')),image

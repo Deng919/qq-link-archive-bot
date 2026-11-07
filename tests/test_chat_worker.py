@@ -24,6 +24,7 @@ class Servers:
         self.events=[]; self.ai_calls=[]; self.posts=[]; self.outgoing={}
         self.ai_status=200; self.answer='你好！'; self.send_state='sent'
         self.memory=None; self.raw_answer=False
+        self.requested_image=None
         self.drop_post=False; self.hold_ai=False; self.gap=False; self.gap_sent=False
         self.image_calls=[]; self.image_status=200; self.image_data=b'\x89PNG\r\n\x1a\nfake-png'
         self.image_raw=None; self.drop_image=False
@@ -51,7 +52,8 @@ class Servers:
         if self.hold_ai:
             await asyncio.sleep(.4)
         if self.ai_status!=200: return web.json_response({'error':'do not log secret or message'},status=self.ai_status)
-        content=self.answer if self.raw_answer else json.dumps({'reply':self.answer,'emotional_memory':self.memory},ensure_ascii=False)
+        content=self.answer if self.raw_answer else json.dumps({'reply':self.answer,'emotional_memory':self.memory,
+                                                               'image_prompt':self.requested_image},ensure_ascii=False)
         return web.json_response({'choices':[{'message':{'role':'assistant','content':content}}]})
 
     async def image(self,request):
