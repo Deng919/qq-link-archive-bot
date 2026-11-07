@@ -6,7 +6,7 @@ from pathlib import Path
 import sqlite3
 import time
 
-from .commands import chat_text,message_text,memory_action
+from .commands import chat_text,message_text,memory_action,image_prompt
 from .emotion import valid_memory
 
 
@@ -34,6 +34,9 @@ class ChatState:
             ''')
             if 'memory_update' not in {row['name'] for row in db.execute('PRAGMA table_info(jobs)')}:
                 db.execute('ALTER TABLE jobs ADD COLUMN memory_update TEXT')
+            columns={row['name'] for row in db.execute('PRAGMA table_info(jobs)')}
+            for name in ('media_file_id','media_filename','media_mime','media_path','media_started'):
+                if name not in columns: db.execute('ALTER TABLE jobs ADD COLUMN '+name+' TEXT')
 
     @contextmanager
     def connect(self):
@@ -85,9 +88,10 @@ class ChatState:
             self._set(db,'account',event['account'])
             if db.execute("SELECT 1 FROM jobs WHERE state='pending' AND eid!=?",(event['event_id'],)).fetchone():
                 raise ValueError('先完成当前待处理消息')
-            selected=message_text(event)
+            media=image_prompt(event)
+            selected=media or message_text(event)
             explicit=chat_text(event.get('content'))
-            minimal.update(chat_policy='purpose-v1',chat_input=selected,
+            minimal.update(chat_policy='purpose-v1',chat_input=selected,chat_media='image-v1' if media else None,
                            chat_memory_action=memory_action(event),
                            chat_help=event.get('scene')=='c2c' and explicit is not None
                                and not explicit.strip() and not event.get('attachments'))
@@ -111,6 +115,41 @@ class ChatState:
             body=json.dumps(value,ensure_ascii=False)
             db.execute('UPDATE jobs SET body=?,memory_update=? WHERE eid=? AND body IS NULL',
                        (body,valid_memory(memory),eid))
+
+    def set_file_answer(self,eid,file_id,filename='generated.png',content_type='image/png'):
+        with self.connect() as db:
+            row=db.execute('SELECT media_file_id FROM jobs WHERE eid=?',(eid,)).fetchone()
+            file_id=row['media_file_id'] or file_id
+            value={'type':'file','reply_to':eid,'file_id':file_id}
+            stream_id=self._get(db,'stream_id')
+            if stream_id: value['stream_id']=stream_id
+            db.execute('UPDATE jobs SET body=?,memory_update=NULL WHERE eid=? AND body IS NULL',
+                       (json.dumps(value,ensure_ascii=False),eid))
+
+    def set_media_candidate(self,eid,file_id,filename,content_type):
+        with self.connect() as db:
+            db.execute('UPDATE jobs SET media_file_id=?,media_filename=?,media_mime=? WHERE eid=? AND body IS NULL',
+                       (file_id,filename,content_type,eid))
+
+    def set_media_path(self,eid,path,filename,content_type):
+        with self.connect() as db:
+            db.execute('UPDATE jobs SET media_path=?,media_filename=?,media_mime=? WHERE eid=? AND body IS NULL',
+                       (str(path),filename,content_type,eid))
+
+    def set_media_started(self,eid):
+        with self.connect() as db: db.execute('UPDATE jobs SET media_started=1 WHERE eid=? AND body IS NULL',(eid,))
+
+    def cleanup_media_cache(self):
+        root=self.path.parent/'generated-images'
+        if not root.is_dir(): return
+        with self.connect() as db:
+            keep={row['media_path'] for row in db.execute("SELECT media_path FROM jobs WHERE state='pending' AND media_path IS NOT NULL AND media_file_id IS NULL AND body IS NULL")}
+        try: paths=list(root.iterdir())
+        except OSError: return
+        for path in paths:
+            if path.is_file() and str(path) not in keep:
+                try: path.unlink()
+                except OSError: pass
 
     def emotion(self,event):
         with self.connect() as db:
@@ -140,7 +179,7 @@ class ChatState:
                 if not action and valid_memory(row['memory_update']):
                     db.execute('INSERT OR REPLACE INTO emotions VALUES(?,?,?)',
                                (row['conversation'],row['memory_update'],time.time()))
-                if text and text.strip() and not event.get('chat_help') and not action:
+                if text and text.strip() and not event.get('chat_help') and not action and not event.get('chat_media'):
                     db.execute('INSERT OR IGNORE INTO turns VALUES(?,?,?,?,?)',
                                (eid,row['conversation'],text,body['content'],time.time()))
                     db.execute('DELETE FROM turns WHERE conversation=? AND eid NOT IN (SELECT eid FROM turns WHERE conversation=? ORDER BY eid DESC LIMIT 10)',

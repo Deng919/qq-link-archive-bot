@@ -1,4 +1,5 @@
 import asyncio
+import base64
 from contextlib import asynccontextmanager
 from dataclasses import replace
 import time
@@ -24,6 +25,9 @@ class Servers:
         self.ai_status=200; self.answer='你好！'; self.send_state='sent'
         self.memory=None; self.raw_answer=False
         self.drop_post=False; self.hold_ai=False; self.gap=False; self.gap_sent=False
+        self.image_calls=[]; self.image_status=200; self.image_data=b'\x89PNG\r\n\x1a\nfake-png'
+        self.image_raw=None; self.drop_image=False
+        self.uploads=[]; self.upload_status=201; self.drop_upload=False; self.bad_upload=False
         self.latest=100; self.reply_seconds=240; self.send_status=202; self.stream_id='source-a'
 
     async def status(self,request):
@@ -49,6 +53,27 @@ class Servers:
         content=self.answer if self.raw_answer else json.dumps({'reply':self.answer,'emotional_memory':self.memory},ensure_ascii=False)
         return web.json_response({'choices':[{'message':{'role':'assistant','content':content}}]})
 
+    async def image(self,request):
+        self.image_calls.append(await request.json())
+        if self.drop_image:
+            request.transport.close()
+            return web.Response()
+        if self.image_raw is not None: return web.Response(text=self.image_raw,content_type='application/json')
+        if self.image_status!=200: return web.json_response({'error':'image unavailable'},status=self.image_status)
+        encoded=base64.b64encode(self.image_data).decode('ascii')
+        return web.json_response({'data':[{'b64_json':encoded}]})
+
+    async def upload(self,request):
+        reader=await request.multipart(); field=await reader.next()
+        data=await field.read()
+        self.uploads.append((field.filename,field.headers.get('Content-Type'),data))
+        if self.drop_upload:
+            request.transport.close()
+            return web.Response()
+        if self.upload_status!=201: return web.json_response({'error':'upload failed'},status=self.upload_status)
+        if self.bad_upload: return web.json_response({'state':'ready'},status=201)
+        return web.json_response({'file_id':'generated-file-1','size':len(data),'state':'ready'},status=201)
+
     async def send(self,request):
         body=await request.json(); key=request.headers['Idempotency-Key']
         self.posts.append((key,body))
@@ -72,6 +97,8 @@ async def harness(tmp_path, server=None, seed=None):
     server=server or Servers(); app=web.Application()
     app.add_routes([web.get('/v1/status',server.status),web.get('/v1/events',server.receive),
                     web.post('/v1/messages',server.send),web.get('/v1/messages/{rid}',server.query),
+                    web.post('/v1/files',server.upload),
+                    web.post('/ai/v1/images/generations',server.image),
                     web.post('/ai/v1/chat/completions',server.ai)])
     runner=web.AppRunner(app,shutdown_timeout=.1); await runner.setup()
     site=web.TCPSite(runner,'127.0.0.1',0); await site.start()

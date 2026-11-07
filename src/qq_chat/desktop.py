@@ -68,7 +68,7 @@ class ChatDesktop:
         buttons=ttk.Frame(run); buttons.pack(fill='x',pady=12)
         self.start_button=ttk.Button(buttons,text='启动聊天',command=self.start); self.start_button.pack(side='left',padx=(0,10))
         self.stop_button=ttk.Button(buttons,text='停止聊天',command=self.stop); self.stop_button.pack(side='left')
-        ttk.Label(run,text='直接说“测试一下”或发送资料，AI会理解内容并回应。\n无需唤醒词、切换聊天模式或逐条 /chat；兼容 /chat 正文。\n说“查看情感记忆”查看摘要，“清除情感记忆”重置摘要和近期上下文。\n原始消息保留在中转；归档、转发等任务需要实际业务模块接入。',
+        ttk.Label(run,text='直接说话即可；兼容 /chat 正文。说“画一只猫”或 /image 描述生成图片。\n说“查看情感记忆”查看摘要，“清除情感记忆”重置摘要和近期上下文。\n原始消息保留在中转；归档、转发等任务需要实际业务模块接入。',
                   wraplength=740,justify='left').pack(anchor='w',pady=12)
         self.log=tk.Text(run,height=10,state='disabled',wrap='word',font=('Consolas',10)); self.log.pack(fill='both',expand=True)
         ttk.Label(outer,textvariable=self.notice,wraplength=820).pack(anchor='w',pady=(10,0))

@@ -1,5 +1,6 @@
 """Prepare AI input without deciding the message's purpose locally."""
 import json
+import re
 
 
 def chat_text(content):
@@ -18,6 +19,26 @@ def memory_action(event):
     explicit=chat_text(content)
     text=(explicit if explicit is not None else content).strip()
     return {'查看情感记忆':'show','清除情感记忆':'clear'}.get(text)
+
+
+IMAGE_PREFIX=re.compile(r'^(?:(?P<command>/image)\s+|(?:帮我\s*)?(?P<verb>生成|画|制作|做)\s*(?P<quantity>一张|一幅|一个|一只|一名|一位|一条|一座|一间|一栋|一套|一组|个|张|幅)\s*)',re.IGNORECASE)
+IMAGE_SUBJECT=re.compile(r'(?:图片|图像|插画|头像|壁纸|海报|封面|图标|表情包|照片|logo)$',re.IGNORECASE)
+
+
+def image_prompt(event):
+    if event.get('scene')!='c2c' or event.get('attachments'): return None
+    content=event.get('content')
+    if not isinstance(content,str): return None
+    match=IMAGE_PREFIX.match(content.strip())
+    if not match: return None
+    prompt=content.strip()[match.end():].strip(' \t\r\n，,。:：')
+    if not prompt or len(prompt)>8000: return None
+    if not match.group('command'):
+        if prompt.startswith('重点'): return None
+        subject=re.split(r'[：:，,。.!！?？]',prompt,maxsplit=1)[0].rstrip()
+        if (match.group('verb')!='画' and match.group('quantity') not in ('一张','一幅','张','幅')
+                and not IMAGE_SUBJECT.search(subject)): return None
+    return prompt
 
 
 def message_text(event):
