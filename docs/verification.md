@@ -408,3 +408,24 @@ D:\CodexTools\python\Scripts\python.exe -m pytest tests/test_wechat_archive.py t
 ### 同日调整采集间隔
 
 按用户反馈将空闲轮询和快照失败重试间隔从5秒调整为60秒，积压满批仍连续读取。归档专项13 passed（0.36秒）；核对本次采集进程后更新部署并重启，心跳为running、poll_seconds=60，原归档和游标保留。本次未重跑此前50项专项回归。
+
+
+## 2026-11-22：小号手动聊天开关和微信群整理
+
+### 小号默认静默
+
+微信与个人QQ默认关闭聊天，只有可信原始纯文本精确“开启聊天”才启用，“关闭聊天”停用；按平台/账号/场景/联系人持久隔离，不以共同记忆hash作为开关。静默消息跳过并推进游标，不调用AI/生图/发送，不补答静默历史；控制确认不写入对话或情感摘要。官方QQ行为不变。
+
+控制状态与确认正文同一事务保存；关闭在过期检查前持久执行，过期不发确认，过期开启无效。已取得request_id的旧任务只查询终态，无request_id的静默待发不重新发送。审查复现引用/卡片误开及过期关闭失效，先加失败用例后修复，聚焦复审无新增重要问题。
+
+最初开关/状态/命令/多平台/小号专项85 passed（24.40秒）；最后边界修复后worker和开关20 passed（35.88秒）。最终组合测试42 passed（47.17秒，0失败），覆盖开关、状态、命令与worker。命令：`D:\CodexTools\python\Scripts\python.exe -m pytest tests/test_chat_gate.py tests/test_chat_state.py tests/test_chat_commands.py tests/test_chat_worker.py -q`；JUnit及日志在 `D:\Cache\WeChat-GroupArchive-20261121\chat-gate-final.*`。测试为合成HTTP与状态恢复，没有向真实联系人发送开关或测试回复。
+
+核实pending为0后仅更新聊天三个源码并重启准确匹配模块/配置的wrapper和worker；部署路径 `D:\Apps\QQWeChatBot-2026-11-21`，原配置、共同对话和情感摘要保持原位。再次比较三个部署文件与工作区全部一致，匹配聊天进程两层存活；微信桥、中转、群采集器、QQ/微信客户端、Cockpit和Codex未重启。
+
+### QQ Digest接入
+
+相邻项目正式只读导入微信群归档，保留微信平台、原生群/成员和分片来源，以负数内部键复用群列表、搜索、摘要、资料候选审核、收藏与手动MyCortex入口。自动MyCortex和附件正文解析仍关闭；私聊资料自动业务归档仍待实现。
+
+真实导入1731条、重复新增0条，源/目标数量一致，原QQ消息与备份逐条摘要一致。原Cockpit对162条真实微信消息生成1份范围摘要和1条候选，31个引文ID全部属于该群；较大日期首次分段后遇到502未发布报告。本轮未提交真实内容到MyCortex。相邻170项回归、最终14项微信专项及独立Chromium桌面/窄屏验证通过；这些是相邻项目测试，未当作本仓库测试。
+
+桌面入口 `D:\Desktop\QQ Digest.lnk` 已切换到 `D:\Apps\QQDigestDesktop-2026-11-22-WeChat-Release\QQDigestDesktop.exe`。真实安装包健康、群列表、范围预览及报告读取通过。完整验证、边界和脱敏缓存见相邻项目 `docs/verification-wechat-2026-11-22.md`；采集器仍60秒、Digest导入默认10分钟。

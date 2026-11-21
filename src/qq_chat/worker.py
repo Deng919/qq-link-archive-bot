@@ -12,7 +12,7 @@ from .state import ChatState
 from .emotion import decode_reply,memory_prompt
 INPUT_RULES = (
     '先结合当前消息和同一用户的近期上下文理解用途，再自然回应。消息可能来自QQ或微信；用途判断属于这一次回答，'
-    '无需唤醒词或聊天模式，也不要输出分类标签或固定收件回执。'
+    '聊天开关由本地程序控制，不要自行改变开关，也不要输出分类标签或固定收件回执。'
     '回复使用纯文本和自然换行，不使用Markdown排版；不要输出**、__等加粗或斜体标记、'
     '标题前缀、反引号或代码围栏。需要强调时用自然语言表达。'
     '问候、测试、ok等短句按上下文正常简短回答，不当作待归档资料。'
@@ -233,6 +233,11 @@ class ChatWorker:
         text=event.get('chat_input')
         proactive_image=event.get('chat_delivery')=='proactive-image-v1' and event.get('chat_media')=='image-v1'
         try:
+            if event.get('chat_control')=='close':
+                self.state.close_chat(event)
+            if not row['request_id'] and not event.get('chat_control') and not self.state.chat_enabled(event):
+                self.state.finish(eid,'unknown' if row['body'] else 'skipped','chat_disabled')
+                return
             if event.get('chat_policy')!='purpose-v1':
                 if not row['request_id']:
                     self.state.finish(eid,'unknown' if row['body'] else 'skipped','legacy_reply_not_resubmitted')
@@ -250,7 +255,9 @@ class ChatWorker:
                     if reply_expiry<=time.time() and not (proactive_image and
                             (row.get('media_started') or event.get('chat_image_accepted'))):
                         self.state.finish(eid,'skipped','reply_expired'); return
-                    if event.get('chat_media')=='image-v1':
+                    if event.get('chat_control'):
+                        self.state.set_answer(eid,'聊天已开启。' if event['chat_control']=='open' else '聊天已关闭。')
+                    elif event.get('chat_media')=='image-v1':
                         await self.prepare_image(row,relay,ai,expiry)
                     elif event.get('chat_help'):
                         self.state.set_answer(eid,'可以直接发消息，六儿会结合上下文回应；兼容 /chat 正文，也可以用 /image 描述生成图片。')

@@ -3,6 +3,24 @@ import json
 import re
 
 
+def chat_control(event):
+    if (event.get('platform') not in ('wechat','qq_personal') or event.get('scene')!='c2c'
+            or event.get('attachments')): return None
+    content=event.get('content')
+    if not isinstance(content,str): return None
+    raw=event.get('raw')
+    if not isinstance(raw,dict): return None
+    if event['platform']=='wechat':
+        if type(raw.get('type')) is not int or raw['type']!=1: return None
+    else:
+        segments=raw.get('message')
+        if not isinstance(segments,list) or not segments: return None
+        if any(not isinstance(s,dict) or s.get('type')!='text'
+               or not isinstance(s.get('data'),dict) or not isinstance(s['data'].get('text'),str) for s in segments): return None
+        if ''.join(s['data']['text'] for s in segments)!=content: return None
+    return {'开启聊天':'open','关闭聊天':'close'}.get(content.strip())
+
+
 def chat_text(content):
     if not isinstance(content,str) or not content.startswith('/chat'):
         return None

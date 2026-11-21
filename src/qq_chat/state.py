@@ -6,7 +6,7 @@ from pathlib import Path
 import sqlite3
 import time
 
-from .commands import chat_text,message_text,memory_action,image_prompt
+from .commands import chat_text,message_text,memory_action,image_prompt,chat_control
 from .emotion import valid_memory
 from .config import validate_identity_map
 
@@ -146,6 +146,7 @@ class ChatState:
             selected=media or message_text(event)
             explicit=chat_text(event.get('content'))
             minimal.update(chat_policy='purpose-v1',chat_input=selected,chat_media='image-v1' if media else None,
+                           chat_control=chat_control(event),
                            chat_delivery='proactive-image-v1' if media else None,
                            chat_has_attachments=bool(event.get('attachments')),
                            chat_memory_action=memory_action(event),
@@ -185,12 +186,32 @@ class ChatState:
 
     def set_answer(self,eid,answer,memory=None):
         with self.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            row=db.execute('SELECT event,body FROM jobs WHERE eid=?',(eid,)).fetchone()
+            if row and row['body'] is None:
+                event=json.loads(row['event'])
+                if event.get('chat_control') in ('open','close'):
+                    self._set(db,self._chat_gate_key(event),event['chat_control']=='open')
             value={'type':'text','reply_to':eid,'content':answer}
             stream_id=self._get(db,'stream_id')
             if stream_id: value['stream_id']=stream_id
             body=json.dumps(value,ensure_ascii=False)
             db.execute('UPDATE jobs SET body=?,memory_update=? WHERE eid=? AND body IS NULL',
                        (body,valid_memory(memory),eid))
+
+    @staticmethod
+    def _chat_gate_key(event):
+        identity=[event.get(key) for key in ('platform','account','scene','sender')]
+        return 'manual_chat:'+hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+
+    def chat_enabled(self,event):
+        if event.get('platform','qq') not in ('wechat','qq_personal'): return True
+        with self.connect() as db:
+            return self._get(db,self._chat_gate_key(event)) is True
+
+    def close_chat(self,event):
+        if event.get('chat_control')!='close':raise ValueError('无效关闭命令')
+        with self.connect() as db:self._set(db,self._chat_gate_key(event),False)
 
     def set_file_answer(self,eid,file_id,filename='generated.png',content_type='image/png'):
         with self.connect() as db:
@@ -261,7 +282,7 @@ class ChatState:
                 if not action and valid_memory(row['memory_update']):
                     db.execute('INSERT OR REPLACE INTO emotions VALUES(?,?,?)',
                                (row['conversation'],row['memory_update'],time.time()))
-                if text and text.strip() and not event.get('chat_help') and not action and not event.get('chat_media'):
+                if text and text.strip() and not event.get('chat_help') and not action and not event.get('chat_media') and not event.get('chat_control'):
                     db.execute('INSERT OR IGNORE INTO turns VALUES(?,?,?,?,?)',
                                (eid,row['conversation'],text,body['content'],time.time()))
                     db.execute('DELETE FROM turns WHERE conversation=? AND eid NOT IN (SELECT eid FROM turns WHERE conversation=? ORDER BY eid DESC LIMIT 10)',
