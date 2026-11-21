@@ -20,6 +20,7 @@ class DesktopApp:
         root.title('QQ 通信中转')
         root.geometry('880x730'); root.minsize(780, 680)
         self.runtime = Runtime()
+        self.wechat_allowed = ()
         self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='QQRelayCheck')
         self.jobs = []
         self.closing = False
@@ -28,6 +29,7 @@ class DesktopApp:
         try: config, remember = load_preferences(self.config_path)
         except ValueError as exc:
             config, remember, error = Settings(self.config_path.parent), False, str(exc)
+        self.wechat_allowed = config.wechat_allowed
         self.notice = tk.StringVar(value=error or '填写 QQ 凭据，启动后将绑定命令发给机器人。')
         self.remember = tk.BooleanVar(value=remember)
         self.pair = tk.BooleanVar(value=True)
@@ -39,7 +41,8 @@ class DesktopApp:
             'port': str(config.port), 'allowed': '\n'.join(config.allowed), 'data_dir': str(config.data_dir),
             'file_limit_mb': str(config.file_limit // MIB), 'file_quota_mb': str(config.file_quota // MIB),
             'event_mb': str(config.event_bytes // MIB), 'retention_days': str(config.retention_days),
-            'reply_seconds': str(config.reply_seconds)}
+            'reply_seconds': str(config.reply_seconds), 'wechat_url': config.wechat_url,
+            'wechat_key': config.wechat_key}
         self.fields = {key: tk.StringVar(value=value) for key, value in values.items()}
         self.entries, self.config_controls = {}, []
         outer = ttk.Frame(root, padding=18); outer.pack(fill='both', expand=True)
@@ -52,20 +55,21 @@ class DesktopApp:
         labels = [('app_id','QQ AppID'),('app_secret','QQ AppSecret'),('port','本机 API 端口'),
             ('api_key','本机 API 密钥'),('allowed','允许的 OpenID（逗号分隔）'),('data_dir','传输数据目录'),
             ('file_limit_mb','单文件上限（MiB，最大200）'),('file_quota_mb','文件缓存总额（MiB）'),
-            ('event_mb','事件容量（MiB）'),('retention_days','保留天数'),('reply_seconds','回复有效期预算（秒）')]
+            ('event_mb','事件容量（MiB）'),('retention_days','保留天数'),('reply_seconds','回复有效期预算（秒）'),
+            ('wechat_url','微信本机适配器地址'),('wechat_key','微信适配器密钥')]
         for row, (key, label) in enumerate(labels):
             ttk.Label(config_tab, text=label).grid(row=row, column=0, sticky='w', pady=4, padx=(0, 10))
-            entry = ttk.Entry(config_tab, textvariable=self.fields[key], show='●' if key in ('app_secret', 'api_key') else '')
+            entry = ttk.Entry(config_tab, textvariable=self.fields[key], show='●' if key in ('app_secret', 'api_key', 'wechat_key') else '')
             entry.grid(row=row, column=1, sticky='ew', pady=4)
             self.entries[key] = entry; self.config_controls.append(entry)
         # Allowlist uses one line in the form and is normalized only as identifiers.
         self.fields['allowed'].set(', '.join(config.allowed))
-        actions = ttk.Frame(config_tab); actions.grid(row=11, column=0, columnspan=2, sticky='ew', pady=(10, 4))
+        actions = ttk.Frame(config_tab); actions.grid(row=len(labels), column=0, columnspan=2, sticky='ew', pady=(10, 4))
         for label, command in [('选择目录',self.choose_dir),('生成 API 密钥',self.new_key),('测试 QQ 连接',self.test_connection),('保存配置',self.save)]:
             button = ttk.Button(actions, text=label, command=command); button.pack(side='left', padx=(0,8)); self.config_controls.append(button)
         remember_control = ttk.Checkbutton(config_tab, text='记住密钥（使用当前 Windows 用户加密；未勾选则仅本次窗口有效）', variable=self.remember)
-        remember_control.grid(row=12, column=0, columnspan=2, sticky='w', pady=5); self.config_controls.append(remember_control)
-        ttk.Label(config_tab, text='仅监听 127.0.0.1；调用方须携带 Bearer 密钥。旧归档数据仍保留在原位置。', foreground='#596579').grid(row=13, column=0,columnspan=2,sticky='w',pady=6)
+        remember_control.grid(row=len(labels)+1, column=0, columnspan=2, sticky='w', pady=5); self.config_controls.append(remember_control)
+        ttk.Label(config_tab, text='仅监听 127.0.0.1；微信适配器也必须是本机HTTP服务。旧归档数据仍保留在原位置。', foreground='#596579').grid(row=len(labels)+2, column=0,columnspan=2,sticky='w',pady=6)
         ttk.Label(run_tab, textvariable=self.status, font=('Microsoft YaHei UI',13,'bold')).pack(anchor='w')
         ttk.Label(run_tab, textvariable=self.api_status).pack(anchor='w',pady=8)
         ttk.Label(run_tab, textvariable=self.stats).pack(anchor='w',pady=4)
@@ -95,7 +99,8 @@ class DesktopApp:
             config = Settings(directory, values['app_id'], self.fields['app_secret'].get(), self.fields['api_key'].get(),
                 int(values['port']), tuple(v.strip() for v in values['allowed'].replace('\n',',').split(',') if v.strip()),
                 int(values['file_limit_mb'])*MIB, int(values['file_quota_mb'])*MIB, int(values['retention_days']),
-                int(values['event_mb'])*MIB, int(values['reply_seconds']))
+                int(values['event_mb'])*MIB, int(values['reply_seconds']),
+                values['wechat_url'], self.fields['wechat_key'].get(), self.wechat_allowed)
         except ValueError: raise ValueError('端口、容量、天数和有效期请填写整数') from None
         config.validate(qq=False)
         return config

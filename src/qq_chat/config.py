@@ -10,6 +10,32 @@ import tempfile
 from urllib.parse import urlsplit
 
 
+def validate_identity_map(mapping):
+    """Validate explicit identities and return a detached, stable snapshot."""
+    if not isinstance(mapping, (tuple, list)):
+        raise ValueError('逻辑用户映射格式无效')
+    keys = ('platform', 'account', 'scene', 'sender', 'logical_user')
+    identities = set(); accounts = {}; qq_anchors = set()
+    for item in mapping:
+        if (not isinstance(item, dict) or set(item) != set(keys)
+                or any(not isinstance(item[k], str) or not item[k].strip() for k in keys)
+                or item['platform'] not in ('qq', 'wechat')):
+            raise ValueError('逻辑用户映射格式无效')
+        identity = tuple(item[k] for k in keys[:-1])
+        if identity in identities:
+            raise ValueError('逻辑用户映射包含重复或冲突身份')
+        identities.add(identity)
+        platform, account = item['platform'], item['account']
+        if platform in accounts and accounts[platform] != account:
+            raise ValueError('同一平台只能配置一个机器人账户')
+        accounts[platform] = account
+        if platform == 'qq':
+            if item['logical_user'] in qq_anchors:
+                raise ValueError('同一逻辑用户只能关联一个QQ记忆锚点')
+            qq_anchors.add(item['logical_user'])
+    return tuple(dict(item) for item in sorted(mapping, key=lambda item: tuple(item[k] for k in keys)))
+
+
 @dataclass(frozen=True)
 class ChatSettings:
     data_dir: Path
@@ -19,6 +45,7 @@ class ChatSettings:
     ai_key: str = field(default='', repr=False)
     model: str = 'gpt-6.1-sol'
     system_prompt: str = '你在QQ中，以星宫六喰的风格交流：轻古风，自称六儿，但不用每句话都称呼用户；称呼只在自然、亲昵或需要强调时使用。温和而有自己的判断。先回应用户的实际内容，日常回答简洁；认真问题准确作答，不编造记忆或已经执行的操作。'
+    identity_map: tuple[dict[str, str], ...] = ()
 
     def validate(self, credentials=True):
         for name, value in (('中转',self.relay_url), ('Cockpit',self.ai_url)):
@@ -37,6 +64,7 @@ class ChatSettings:
             raise ValueError('中转密钥长度须为24至256字符')
         if not self.model.strip() or len(self.model)>200 or not self.system_prompt.strip() or len(self.system_prompt)>8000:
             raise ValueError('请填写模型和系统提示词（提示词不超过8000字）')
+        validate_identity_map(self.identity_map)
 
 
 def protect(data, decrypt=False):
@@ -67,8 +95,11 @@ def load_settings(path):
         secrets=json.loads(protect(base64.b64decode(data['protected_secrets'],validate=True),True)) if remember else {}
         names=('relay_url','ai_url','model','system_prompt')
         values={k:data[k] for k in names if k in data}
+        identity_map=data.get('identity_map', [])
+        if not isinstance(identity_map, list): raise ValueError()
+        values['identity_map']=tuple(identity_map)
         values.update({k:secrets.get(k,'') for k in ('relay_key','ai_key')})
-        if any(not isinstance(v,str) for v in values.values()): raise ValueError()
+        if any(not isinstance(values[k], str) for k in names if k in values): raise ValueError()
         directory=data.get('data_dir',str(path.parent))
         if not isinstance(directory,str): raise ValueError()
         settings=ChatSettings(Path(directory).resolve(),**values); settings.validate(credentials=False)
@@ -79,6 +110,7 @@ def load_settings(path):
 def save_settings(path,settings,remember=False):
     settings.validate(credentials=False)
     data={k:getattr(settings,k) for k in ('relay_url','ai_url','model','system_prompt')}
+    data['identity_map']=list(settings.identity_map)
     data.update(version=1,data_dir=str(settings.data_dir))
     if remember:
         data['protected_secrets']=base64.b64encode(protect(json.dumps({

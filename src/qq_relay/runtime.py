@@ -11,6 +11,7 @@ from .api import create_app
 from .qq import QQClient, Gateway, QQError
 from .service import Relay
 from .store import RelayError
+from .wechat import HttpWeChatProvider
 
 @contextmanager
 def instance_lock(path: Path):
@@ -139,8 +140,10 @@ class Runtime:
         if self._stop_requested.is_set(): self._stop_async.set()
         qq = self.qq_factory(settings.app_id, settings.app_secret)
         runner = None
+        wechat = None
         try:
-            self._relay = Relay(settings, qq)
+            wechat = HttpWeChatProvider(settings.wechat_url, settings.wechat_key) if settings.wechat_url else None
+            self._relay = Relay(settings, qq, wechat=wechat)
             self._relay.store.recover()
             self._relay.files.recover()
             self._relay.files.cleanup()
@@ -157,13 +160,15 @@ class Runtime:
                 self._emit('status', state)
                 if detail: self._emit('log', detail)
             async with asyncio.TaskGroup() as group:
-                tasks = [group.create_task(coro) for coro in (
-                    self.gateway_factory(qq, self._relay, on_status=on_status).run(),
-                    self._relay.sender(), self._relay.file_worker(), self._relay.maintenance(), self._watch())]
+                coroutines = [self.gateway_factory(qq, self._relay, on_status=on_status).run(),
+                    self._relay.sender('qq'), self._relay.file_worker(), self._relay.maintenance(), self._watch()]
+                if wechat is not None: coroutines.extend([self._relay.wechat_pump(),self._relay.sender('wechat')])
+                tasks = [group.create_task(coro) for coro in coroutines]
                 await self._stop_async.wait()
                 for task in tasks: task.cancel()
         finally:
             if runner: await runner.cleanup()
+            if wechat is not None: await wechat.close()
             await qq.close()
 
 

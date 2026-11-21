@@ -3,15 +3,17 @@ import asyncio
 from datetime import datetime
 import hmac
 import secrets
+import sqlite3
 import time
 from .files import Files
 from .qq import QQError
+from .channels import ChannelError
 from .store import Store, RelayError
 
 
 class Relay:
-    def __init__(self, settings, qq):
-        self.settings, self.qq = settings, qq
+    def __init__(self, settings, qq, *, wechat=None):
+        self.settings, self.qq, self.wechat = settings, qq, wechat
         self.store = Store(settings.db_path, event_bytes=settings.event_bytes,
             file_quota=settings.file_quota, retention_days=settings.retention_days, file_limit=settings.file_limit)
         self.store.check_account(settings.app_id)
@@ -21,6 +23,10 @@ class Relay:
         self.qq_state = 'disconnected'
         self.pair_code = ''
         self.pair_until = 0
+        self.wechat_error = ''
+
+    def target_allowed(self, platform, target):
+        return target in self.settings.wechat_allowed if platform == 'wechat' else self.store.is_allowed(target)
 
     def enable_pairing(self):
         self.pair_code = secrets.token_urlsafe(18)
@@ -63,12 +69,14 @@ class Relay:
             raise RelayError('invalid_content')
         if kind == 'file': self.files.ready_path(body.get('file_id'))
         mode = body.get('mode', 'reply')
+        platform = 'qq'
         expires, reply_id = 0, ''
         if mode == 'reply':
             if type(body.get('reply_to')) is not int or body['reply_to'] < 1:
                 raise RelayError('reply_context_required')
             if 'target' in body: raise RelayError('reply_target_derived')
             context = self.store.event(body['reply_to'])
+            platform = context.get('platform', 'qq')
             target, reply_id = context['sender'], context['message_id']
             received = context['received_at']
             stamp = context.get('timestamp')
@@ -80,22 +88,58 @@ class Relay:
         elif mode == 'proactive':
             if 'reply_to' in body: raise RelayError('ambiguous_target')
             target = body.get('target')
+            platform = body.get('platform', 'qq')
         else: raise RelayError('unsupported_mode')
-        if not isinstance(target, str) or not self.store.is_allowed(target):
+        if platform not in ('qq', 'wechat'):
+            raise RelayError('unsupported_platform')
+        if platform == 'wechat' and self.wechat is None:
+            raise RelayError('wechat_unavailable', 503)
+        if not isinstance(target, str) or not self.target_allowed(platform, target):
             raise RelayError('target_not_allowed', 403)
-        return self.store.enqueue_message(key, body, target, reply_id, expires)
+        return self.store.enqueue_message(key, body, target, reply_id, expires, platform=platform)
 
-    async def sender(self):
+    def _claim_message(self, channel):
+        if channel in (None, 'wechat') and getattr(self.wechat, 'requires_stream_binding', False):
+            with self.store.connect() as db:
+                stream = self.store._get(db, 'stream:wechat')
+            if (not self.wechat.ready or self.wechat_error or not stream
+                    or stream != self.wechat.stream_id):
+                if channel == 'wechat':
+                    return None
+                channel = 'qq'
+        return self.store.claim_message(channel)
+
+    async def sender(self, channel=None):
         while True:
-            row = self.store.claim_message()
+            try:
+                # SQLite's busy timeout must not block QQ, HTTP or shutdown.
+                row = await asyncio.to_thread(self._claim_message, channel)
+            except sqlite3.OperationalError as exc:
+                if (getattr(exc, 'sqlite_errorcode', 0) & 0xff) not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                    raise
+                await asyncio.sleep(.05)
+                continue
             if not row:
                 await asyncio.sleep(.05)
                 continue
             rid, body = row['request_id'], row['body']
             sending = False
             try:
-                if not self.store.is_allowed(row['target']): raise RelayError('target_not_allowed', 403)
+                if not self.target_allowed(row['platform'], row['target']): raise RelayError('target_not_allowed', 403)
                 if row['expires'] and time.time() >= row['expires']: raise RelayError('reply_expired', 409)
+                platform = row.get('platform', 'qq')
+                if platform == 'wechat':
+                    if self.wechat is None: raise RelayError('wechat_unavailable', 503)
+                    sending = True
+                    if body['type'] == 'text':
+                        result = await self.wechat.send_text(row['target'], body['content'],
+                            reply_to=row['reply_id'], msg_seq=row['msg_seq'], request_id=rid)
+                    else:
+                        path, info = self.files.ready_path(body['file_id'])
+                        result = await self.wechat.send_file(row['target'], path, info,
+                            reply_to=row['reply_id'], msg_seq=row['msg_seq'], request_id=rid)
+                    self.store.finish_message(rid, 'sent', result)
+                    continue
                 payload = {'msg_type': 0 if body['type'] == 'text' else 7}
                 if row['reply_id']: payload.update(msg_id=row['reply_id'], msg_seq=row['msg_seq'])
                 if body['type'] == 'text': payload['content'] = body['content']
@@ -113,6 +157,8 @@ class Relay:
             except QQError as exc:
                 uncertain = exc.uncertain or exc.status in (0, 200) or exc.status >= 500
                 self.store.finish_message(rid, 'unknown' if sending and uncertain else 'failed', error=f'qq_{exc.status}_{exc.code}')
+            except ChannelError as exc:
+                self.store.finish_message(rid, 'unknown' if sending and exc.uncertain else 'failed', error='wechat_'+exc.code)
             except RelayError as exc:
                 self.store.finish_message(rid, 'failed', error=exc.code)
             except Exception as exc:
@@ -124,12 +170,35 @@ class Relay:
             if rows: await asyncio.to_thread(self.files.fetch, rows[0])
             else: await asyncio.sleep(.2)
 
+    async def wechat_pump(self):
+        if self.wechat is None:
+            return
+        cursor = self.store.channel_cursor('wechat')
+        while True:
+            try:
+                events, next_cursor = await self.wechat.poll(cursor)
+                accepted = [e for e in events if self.target_allowed('wechat', e.get('sender'))]
+                self.store.ingest_channel_batch('wechat', self.wechat.stream_id, accepted, next_cursor)
+                if accepted: self.changed.set()
+                cursor = next_cursor
+                self.wechat_error = ''
+                if not events: await asyncio.sleep(.1)
+            except (ChannelError, RelayError) as exc:
+                self.wechat_error = exc.code
+                await asyncio.sleep(2)
+            except Exception:
+                self.wechat_error = 'adapter_unavailable'
+                await asyncio.sleep(2)
+
     async def maintenance(self):
         while True:
             await asyncio.to_thread(self.files.cleanup)
             await asyncio.sleep(60)
 
     def status(self):
-        return dict(self.store.status(), qq=self.qq_state, scenes=['c2c'],
+        wechat = self.wechat.status() if self.wechat is not None else {'enabled': False, 'online': False}
+        if self.wechat_error: wechat = dict(wechat, online=False, error=self.wechat_error)
+        return dict(self.store.status(), qq=self.qq_state, wechat=wechat,
+            online=self.qq_state == 'online' or bool(wechat.get('online')), scenes=['c2c'],
             capabilities=['text', 'file', 'raw_events'], file_limit=self.settings.file_limit,
             file_quota=self.settings.file_quota, reply_seconds=self.settings.reply_seconds)

@@ -8,16 +8,33 @@ import time
 
 from .commands import chat_text,message_text,memory_action,image_prompt
 from .emotion import valid_memory
+from .config import validate_identity_map
 
 
-def conversation(event):
-    # Keep the new input/output policy separate from legacy chat histories.
-    identity=['purpose-chat-v1',event['account'],event['scene'],event['sender']]
+def conversation(event, identity_map=()):
+    identity_map = validate_identity_map(identity_map)
+    platform = event.get('platform', 'qq')
+    logical = next((item['logical_user'] for item in identity_map
+                    if all((platform if key == 'platform' else event.get(key)) == item[key]
+                           for key in ('platform', 'account', 'scene', 'sender'))), None)
+    anchor = next((item for item in identity_map
+                   if item['logical_user'] == logical and item['platform'] == 'qq'), None) if logical else None
+    if anchor:
+        identity = ['purpose-chat-v1', anchor['account'], anchor['scene'], anchor['sender']]
+    elif logical:
+        identity = ['purpose-chat-v1', 'logical', logical]
+    elif platform == 'qq':
+        # QQ's historical byte representation must remain unchanged.
+        identity = ['purpose-chat-v1', event['account'], event['scene'], event['sender']]
+    else:
+        identity = ['purpose-chat-v1', platform, event['account'], event['scene'], event['sender']]
     return hashlib.sha256(json.dumps(identity,ensure_ascii=False).encode()).hexdigest()
 
 
 class ChatState:
-    def __init__(self,path):
+    def __init__(self,path, *, identity_map=()):
+        self.identity_map=validate_identity_map(identity_map)
+        self._mapping_ready=False
         self.path=Path(path).resolve(); self.path.parent.mkdir(parents=True,exist_ok=True)
         with self.connect() as db:
             db.execute('PRAGMA journal_mode=WAL')
@@ -37,12 +54,34 @@ class ChatState:
             columns={row['name'] for row in db.execute('PRAGMA table_info(jobs)')}
             for name in ('media_file_id','media_filename','media_mime','media_path','media_started'):
                 if name not in columns: db.execute('ALTER TABLE jobs ADD COLUMN '+name+' TEXT')
+        with self.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            previous=validate_identity_map(self._get(db,'identity_map') or ())
+            # Add explicit links only when every existing identity retains its
+            # logical user and storage anchor. Never rename or merge old groups.
+            for item in previous:
+                if item not in self.identity_map or conversation(item,previous)!=conversation(item,self.identity_map):
+                    raise ValueError('逻辑用户映射已改变，请使用独立聊天数据目录')
+            if previous!=self.identity_map:
+                for row in db.execute("SELECT event,conversation FROM jobs WHERE state='pending'"):
+                    event=json.loads(row['event'])
+                    if conversation(event,self.identity_map)!=row['conversation']:
+                        raise ValueError('逻辑用户映射会改变待处理消息的记忆归属，请先完成原任务')
+            sources=self._sources(db)
+            for item in self.identity_map:
+                if any(p==item['platform'] and a!=item['account'] for p,a in sources):
+                    raise ValueError('机器人账户已改变，请使用独立聊天数据目录')
+            self._set(db,'identity_map',self.identity_map)
+        self._mapping_ready=True
 
     @contextmanager
     def connect(self):
         db=sqlite3.connect(self.path,timeout=3); db.row_factory=sqlite3.Row
         try:
-            with db: yield db
+            with db:
+                if self._mapping_ready and self._get(db,'identity_map')!=list(self.identity_map):
+                    raise ValueError('逻辑用户映射已改变，请重新启动聊天模块')
+                yield db
         finally: db.close()
 
     @staticmethod
@@ -53,6 +92,13 @@ class ChatState:
     @staticmethod
     def _set(db,key,value):
         db.execute('INSERT OR REPLACE INTO meta VALUES(?,?)',(key,json.dumps(value)))
+
+    def _sources(self,db):
+        sources=self._get(db,'sources')
+        if sources is None:
+            old_account=self._get(db,'account')
+            sources=[['qq',old_account]] if old_account else []
+        return sources
 
     @property
     def cursor(self):
@@ -78,14 +124,22 @@ class ChatState:
             self._set(db,'cursor',cursor)
 
     def prepare(self,event):
-        if any(not isinstance(event.get(k),str) or not event[k] for k in ('account','scene','sender')):
+        platform=event.get('platform','qq')
+        if (platform not in ('qq','wechat')
+                or any(not isinstance(event.get(k),str) or not event[k].strip() for k in ('account','scene','sender'))):
             raise ValueError('中转事件身份字段无效')
         minimal={k:event.get(k) for k in ('event_id','account','scene','sender','content','timestamp','received_at')}
+        minimal['platform']=platform
         with self.connect() as db:
             db.execute('BEGIN IMMEDIATE')
-            account=self._get(db,'account')
-            if account and account!=event['account']: raise ValueError('机器人账户已改变，请使用独立聊天数据目录')
-            self._set(db,'account',event['account'])
+            source = [platform, event['account']]
+            sources = self._sources(db)
+            if (any(p==platform and a!=event['account'] for p,a in sources)
+                    or any(item['platform']==platform and item['account']!=event['account'] for item in self.identity_map)):
+                raise ValueError('机器人账户已改变，请使用独立聊天数据目录')
+            if source not in sources: sources.append(source)
+            self._set(db, 'sources', sources)
+            if platform=='qq': self._set(db,'account',event['account'])
             if db.execute("SELECT 1 FROM jobs WHERE state='pending' AND eid!=?",(event['event_id'],)).fetchone():
                 raise ValueError('先完成当前待处理消息')
             media=image_prompt(event)
@@ -98,7 +152,7 @@ class ChatState:
                            chat_help=event.get('scene')=='c2c' and explicit is not None
                                and not explicit.strip() and not event.get('attachments'))
             db.execute('INSERT OR IGNORE INTO jobs(eid,event,conversation,ikey,created) VALUES(?,?,?,?,?)',
-                       (event['event_id'],json.dumps(minimal,ensure_ascii=False),conversation(event),
+                       (event['event_id'],json.dumps(minimal,ensure_ascii=False),conversation(event, self.identity_map),
                         'cockpit-chat-'+hashlib.sha256(json.dumps([event['account'],event['event_id']]).encode()).hexdigest(),time.time()))
 
     def pending(self):
@@ -126,7 +180,7 @@ class ChatState:
         with self.connect() as db:
             rows=db.execute("SELECT state FROM jobs WHERE conversation=? AND state!='pending' "
                             "AND json_extract(event,'$.chat_media')='image-v1' ORDER BY eid DESC LIMIT 3",
-                            (conversation(event),)).fetchall()
+                            (conversation(event, self.identity_map),)).fetchall()
             return [{'state':row['state']} for row in rows]
 
     def set_answer(self,eid,answer,memory=None):
@@ -146,6 +200,7 @@ class ChatState:
             value={'type':'file','file_id':file_id}
             if event.get('chat_delivery')=='proactive-image-v1':
                 value.update(mode='proactive',target=event['sender'])
+                if event.get('platform')=='wechat': value['platform']='wechat'
             else:
                 value['reply_to']=eid
             stream_id=self._get(db,'stream_id')
@@ -181,7 +236,7 @@ class ChatState:
     def emotion(self,event):
         with self.connect() as db:
             row=db.execute('SELECT summary,updated FROM emotions WHERE conversation=?',
-                           (conversation(event),)).fetchone()
+                           (conversation(event, self.identity_map),)).fetchone()
         if not row or not valid_memory(row['summary']): return {'summary':'','updated_at':None}
         return {'summary':row['summary'],'updated_at':row['updated']}
 
@@ -219,7 +274,7 @@ class ChatState:
 
     def history(self,event):
         with self.connect() as db:
-            rows=db.execute('SELECT user,assistant FROM turns WHERE conversation=? ORDER BY eid DESC LIMIT 10',(conversation(event),)).fetchall()
+            rows=db.execute('SELECT user,assistant FROM turns WHERE conversation=? ORDER BY eid DESC LIMIT 10',(conversation(event, self.identity_map),)).fetchall()
         selected=[]; size=0
         for row in rows:
             length=len(row['user'])+len(row['assistant'])

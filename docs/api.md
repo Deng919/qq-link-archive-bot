@@ -80,6 +80,12 @@ QQ发送使用官方upload_prepare → HTTPS PUT分片 → upload_part_finish �
 
 `GET /v1/status` 返回stream_id、qq、scenes、capabilities、latest_cursor、oldest_cursor、recovery_gap、queued_messages、file_limit、file_quota、reply_seconds。stream_id同一数据库重启保持不变，新建数据库生成新值。API可用和QQ在线分别判断。支持场景仅c2c。
 
+## 微信通道
+
+中转可选地连接一个仅监听 `127.0.0.1` 的微信适配器。微信适配器复用本地数据库读取和原生发送实现，向中转提供同样的 `/v1/status`、`/v1/events` 、`/v1/files` 和文字/文件 `/v1/messages` 接口；它不需要也不能访问 QQ 凭据。微信事件会带 `platform: "wechat"`，回复根据原事件自动回到微信。适配器不可用时 QQ 通道继续运行。
+
+聊天模块仍只消费中转的统一事件流。若要让 QQ 和微信共享上下文，在聊天配置的 `identity_map` 中为两个渠道配置相同的 `logical_user`；没有映射时按平台、账户和发送者隔离。
+
 绑定命令 `/relay-bind <一次性码>` 10分钟有效，属于内部控制消息；其他业务命令原样交付。未允许用户的消息不交付。配置允许列表可以移除，通过绑定加入的用户持久保存在传输库中。
 
 默认事件128MiB、文件总缓存1GiB、保留7天；发送与文件元数据各限2000条，等待发送200条。文件在传输或在途发送引用时延后清理。过期文件删除失败（例如Windows上仍在HTTP下载）会在后续维护重试，实际删除前继续占用配额，不中断服务。元数据额外保留一个周期，并在实际清除文件后删除，之后404。维护每60秒执行。普通事件容量满返回507且不推进恢复点；文件配额不足仍交付原始事件，附件标记failed。
@@ -87,3 +93,5 @@ QQ发送使用官方upload_prepare → HTTPS PUT分片 → upload_part_finish �
 主要错误：401 unauthorized；403 origin_forbidden/target_not_allowed；400 invalid_request/unsupported_message_type/reply_context_required；409 idempotency_conflict/reply_expired/file_not_ready；410 cursor_expired/file_expired；413 file_too_large/request_too_large；503 send_queue_full；507 event_capacity_exceeded/file_quota_exceeded/file_records_full/send_records_full。
 
 持钥模块处于同一本机信任域，模块之间不做数据隔离。诊断不包含原文、密钥或QQ响应正文；没有消费者注册、ACK或业务路由。
+
+微信主动发送须带 `platform: "wechat"`，回复从 `reply_to` 对应事件推导平台；默认主动平台仍为 QQ。状态新增 `wechat`（enabled/online/error）和聚合 `online`。微信允许名单、适配器 stream_id 和发送队列与 QQ 分开校验。详情见 [微信接入](wechat.md)。

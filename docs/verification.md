@@ -325,3 +325,32 @@ $env:PYTHONUTF8='1'
 仅重启已核实解释器、模块、配置路径且无pending的聊天进程，保留配置/历史/情感摘要；中转与Cockpit原进程不变。部署观察：聊天0.10.0、QQ在线、接口鉴权200、实例锁持有、pending为0、聊天可见窗口0。部署结果在同目录 `deployment.json`。本轮最终完整回归记录如下。
 
 发布版最终 **231 passed in 209.01s**。命令：`D:\CodexTools\python\Scripts\python.exe -u -m pytest -q --tb=short -o cache_dir=D:/Cache/QQSemanticImage-20261107/pytest-cache --basetemp=D:/Cache/QQSemanticImage-20261107/final-verified`。最终日志为 `D:\Cache\QQSemanticImage-20261107\final-verified.log`，包含原有中转、图片、主动交付、情感/文字和本次16项语义用例。
+
+
+## 2026-11-21：中转0.3.0 / 聊天0.11.0，微信与QQ统一聊天
+
+本轮采用数据库增量接收和4.2.0.53原生发送，未使用OCR/UIA/模拟点击。用户确认同一联系人后显式关联QQ和微信，以原QQ hash为记忆锚点；私人配置后逐表确认原turns/emotions保留。
+
+### 自动验证
+
+```powershell
+D:\CodexTools\python\Scripts\python.exe -m pytest -q --basetemp D:\Cache\WeChat-Unified-Chat-20261121\final-suite
+```
+
+结果：322 passed，32 subtests passed，219.40秒。覆盖旧库迁移、两平台路由、独立允许名单、来源绑定、queued重启、unknown、共享/隔离/映射变更、文件主动路由、接收游标事务、慢读取不持写锁、原生线程归属、HTTP在原生等待期间可响应、DPAPI拒绝明文、流式响应限额等。
+
+完整回归进行期间最后补充两处检查：POST返回非对象时仍保留uncertain；发送回读前要求原生已进入（文件还要求submitted）。这些最后修改后另外运行 `tests/test_wechat_bridge.py tests/test_relay_multichannel.py`：18 passed，2.25秒。Python compileall和两份JS的node --check通过；wheel本地无隔离构建通过，资源清单另行检查。临时材料均在上述D盘缓存目录。
+
+独立审查复现并修复：换源后旧回复误发、钩子过早cancel、启动未就绪导致queued永久failed、接收长写事务导致sender退出、不记住微信密钥后配置无法重载。修复后的合成恢复专项通过；审查没有调用真实微信或AI。
+
+### 真实本机验证
+
+- 部署 `D:\Apps\QQWeChatBot-2026-11-21`；本机入口 `start-local.ps1`，参数化入口源码 `start-unified.ps1`。使用默认工具Python，原生局部依赖复制到程序目录 `deps`，不依赖实验缓存的PYTHONPATH。
+- 原中转/聊天配置、数据库、模型和角色保留原位；微信私人数据迁至原仓库 `data/wechat-native`，DPAPI密钥与账号绑定保留，目录ACL限制当前用户及SYSTEM。原配置和聊天库备份在其 `before-unified`。
+- 核实原中转/聊天锁空闲后启动统一服务；QQ及微信均online。通过真实Cockpit完成合成文字请求。
+- 经统一中转API向授权联系人发送一条合成微信测试文字，主中转和适配器均取得sent；原生后端已回读新消息及服务器ID。未换幂等键重发，未向QQ发送本轮测试消息。最后源码同步仅重启核实路径/参数且无待处理的本任务进程，未重启微信、Cockpit或Codex。
+- 用户随后发来2条新的真实微信消息，两条均完成“数据库增量读取→统一中转→同一聊天worker→Cockpit→原生微信回复”。逐条检查chat/main relay/native三层均sent，原生回读取得服务器确认，回复目标为微信原联系人，成功turns与原QQ共同记忆锚点一致，情感摘要仍存在；没有把人工构造的测试入站消息注入聊天记忆。文件发送的真实证据仍来自前阶段，本轮未新增真实生图或文件发送。
+
+### 能力边界
+
+微信仅支持绑定小号/联系人及精确DLL版本，原生单条文字限制4095 UTF-8字节。图片原图、文件正文分析、朋友圈尚未实现；接收链接不会自动抓取网页。旧桌面EXE未重建，不应保存新增配置；使用新启动入口。QQ Digest业务归档和MyCortex没有因本次改动自动接通。

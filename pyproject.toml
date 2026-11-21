@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "qq-message-relay"
-version = "0.2.3"
+version = "0.3.0"
 description = "QQ C2C communication relay with an authenticated local HTTP API"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -12,14 +12,19 @@ dependencies = ["httpx>=0.28,<0.29", "websockets>=14,<18", "aiohttp>=3.11,<4"]
 
 [project.optional-dependencies]
 test = ["pytest>=8,<10"]
+wechat = ["frida==17.27.4", "pefile>=2024.8.26", "psutil>=6,<8", "cryptography>=43", "pywin32>=308; sys_platform == 'win32'", "zstandard>=0.25,<0.26"]
 
 [project.scripts]
 qq-message-relay = "qq_relay.cli:main"
 qq-cockpit-chat = "qq_chat.cli:main"
+wechat-native-adapter = "qq_relay.wechat_native.server:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 include = ["qq_relay*", "qq_chat*"]
+
+[tool.setuptools.package-data]
+"qq_relay.wechat_native" = ["*.js", "*.txt", "NOTICE.md"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

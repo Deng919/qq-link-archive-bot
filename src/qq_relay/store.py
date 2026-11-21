@@ -31,7 +31,8 @@ class Store:
                 CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT,
                     dedup TEXT UNIQUE NOT NULL, payload TEXT NOT NULL, size INTEGER NOT NULL, created REAL NOT NULL);
                 CREATE TABLE IF NOT EXISTS outgoing(id TEXT PRIMARY KEY, ikey TEXT UNIQUE NOT NULL,
-                    body TEXT NOT NULL, target TEXT NOT NULL, reply_id TEXT NOT NULL, seq INTEGER NOT NULL,
+                    body TEXT NOT NULL, target TEXT NOT NULL, platform TEXT NOT NULL DEFAULT 'qq',
+                    reply_id TEXT NOT NULL, seq INTEGER NOT NULL,
                     state TEXT NOT NULL DEFAULT 'queued', result TEXT NOT NULL DEFAULT '{}',
                     error TEXT NOT NULL DEFAULT '', created REAL NOT NULL, expires REAL NOT NULL DEFAULT 0);
                 CREATE TABLE IF NOT EXISTS files(id TEXT PRIMARY KEY, name TEXT NOT NULL, mime TEXT NOT NULL,
@@ -40,6 +41,8 @@ class Store:
             ''')
             if 'expires' not in [r[1] for r in db.execute('PRAGMA table_info(outgoing)')]:
                 db.execute('ALTER TABLE outgoing ADD COLUMN expires REAL NOT NULL DEFAULT 0')
+            if 'platform' not in [r[1] for r in db.execute('PRAGMA table_info(outgoing)')]:
+                db.execute("ALTER TABLE outgoing ADD COLUMN platform TEXT NOT NULL DEFAULT 'qq'")
             if 'source' not in [r[1] for r in db.execute('PRAGMA table_info(allowed_users)')]:
                 db.execute("ALTER TABLE allowed_users ADD COLUMN source TEXT NOT NULL DEFAULT 'paired'")
             db.execute('INSERT OR IGNORE INTO meta VALUES(?,?)',('stream_id',encode(uuid.uuid4().hex)))
@@ -67,6 +70,34 @@ class Store:
     def checkpoint(self):
         with self.connect() as db:
             return tuple(self._get(db, 'checkpoint', [None, None]))
+
+    def channel_cursor(self, channel):
+        with self.connect() as db:
+            return self._get(db, 'cursor:'+channel, 0)
+
+    def set_channel_cursor(self, channel, cursor):
+        if not isinstance(channel, str) or not isinstance(cursor, int) or cursor < 0:
+            raise RelayError('invalid_channel_cursor')
+        with self.connect() as db:
+            self._set(db, 'cursor:'+channel, cursor)
+
+    def ingest_channel_batch(self, channel, stream_id, events, cursor):
+        """Commit the adapter source binding, events and cursor together."""
+        if not isinstance(stream_id, str) or not stream_id or type(cursor) is not int or cursor < 0:
+            raise RelayError('invalid_channel_cursor')
+        with self.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            old = self._get(db, 'stream:'+channel)
+            if old and old != stream_id:
+                raise RelayError('channel_stream_changed', 409)
+            if cursor < self._get(db, 'cursor:'+channel, 0):
+                raise RelayError('invalid_channel_cursor')
+            for event in events:
+                if event.get('platform') != channel:
+                    raise RelayError('invalid_normalized_event')
+                self.ingest_normalized(event, connection=db)
+            self._set(db, 'stream:'+channel, stream_id)
+            self._set(db, 'cursor:'+channel, cursor)
 
     def check_account(self, account):
         if not account: return
@@ -138,6 +169,44 @@ class Store:
             self._set(db, 'checkpoint', [session_id, sequence])
             return eid
 
+    def ingest_normalized(self, event, *, connection=None):
+        """Persist an event already normalized by a non-QQ channel adapter."""
+        if not isinstance(event, dict):
+            raise RelayError('invalid_normalized_event')
+        required = ('platform', 'account', 'scene', 'sender', 'message_id',
+                    'received_at', 'content', 'attachments', 'raw')
+        if any(key not in event for key in required):
+            raise RelayError('invalid_normalized_event')
+        platform = event['platform']
+        if platform not in ('qq', 'wechat') or event['scene'] != 'c2c':
+            raise RelayError('invalid_normalized_event')
+        if any(not isinstance(event[key], str) or not event[key]
+               for key in ('account', 'sender', 'message_id')):
+            raise RelayError('invalid_normalized_event')
+        import math
+        if type(event['received_at']) not in (int, float) or not math.isfinite(event['received_at']):
+            raise RelayError('invalid_normalized_event')
+        if not isinstance(event['content'], str) or not isinstance(event['attachments'], list):
+            raise RelayError('invalid_normalized_event')
+        if not isinstance(event['raw'], dict):
+            raise RelayError('invalid_normalized_event')
+        payload = {k:v for k,v in event.items() if k != 'event_id'}
+        identity = encode([platform, event['account'], event['scene'],
+                           event['sender'], event['message_id']])
+        encoded = encode(payload)
+        size = len(encoded.encode('utf-8'))
+        from contextlib import nullcontext
+        with self.connect() if connection is None else nullcontext(connection) as db:
+            if connection is None: db.execute('BEGIN IMMEDIATE')
+            if db.execute('SELECT id FROM events WHERE dedup=?', (identity,)).fetchone():
+                return None
+            total = db.execute('SELECT COALESCE(sum(size),0) FROM events').fetchone()[0]
+            if total + size > self.event_bytes:
+                raise RelayError('event_capacity_exceeded', 507)
+            return db.execute(
+                'INSERT INTO events(dedup,payload,size,created) VALUES(?,?,?,?)',
+                (identity, encoded, size, time.time())).lastrowid
+
     def events(self, after=0, limit=100):
         with self.connect() as db:
             # The watermark and rows must describe the same retention snapshot.
@@ -179,16 +248,18 @@ class Store:
         if not row:
             raise RelayError('request_not_found', 404)
         return {'request_id': row['id'], 'state': row['state'], 'body': json.loads(row['body']),
-                'target': row['target'], 'reply_id': row['reply_id'], 'msg_seq': row['seq'],
+                'target': row['target'], 'platform': row['platform'], 'reply_id': row['reply_id'], 'msg_seq': row['seq'],
                 'result': json.loads(row['result']), 'error': row['error'], 'created': row['created'], 'expires': row['expires']}
 
-    def enqueue_message(self, key, body, target, reply_id, expires=0):
+    def enqueue_message(self, key, body, target, reply_id, expires=0, *, platform='qq'):
+        if platform not in ('qq', 'wechat'):
+            raise RelayError('invalid_platform')
         text = encode(body)
         with self.connect() as db:
             db.execute('BEGIN IMMEDIATE')
             old = db.execute('SELECT * FROM outgoing WHERE ikey=?', (key,)).fetchone()
             if old:
-                if (old['body'], old['target'], old['reply_id']) != (text, target, reply_id):
+                if (old['body'], old['target'], old['reply_id'], old['platform']) != (text, target, reply_id, platform):
                     raise RelayError('idempotency_conflict', 409)
                 return self._message(old)
             if db.execute("SELECT count(*) FROM outgoing WHERE state IN ('queued','sending')").fetchone()[0] >= 200:
@@ -197,11 +268,11 @@ class Store:
                 raise RelayError('send_records_full', 507)
             seq = 0
             if reply_id:
-                seq = db.execute('SELECT COALESCE(max(seq),0)+1 FROM outgoing WHERE target=? AND reply_id=?',
-                                 (target, reply_id)).fetchone()[0]
+                seq = db.execute('SELECT COALESCE(max(seq),0)+1 FROM outgoing WHERE target=? AND platform=? AND reply_id=?',
+                                 (target, platform, reply_id)).fetchone()[0]
             rid = uuid.uuid4().hex
-            db.execute('INSERT INTO outgoing(id,ikey,body,target,reply_id,seq,created,expires) VALUES(?,?,?,?,?,?,?,?)',
-                       (rid, key, text, target, reply_id, seq, time.time(), expires))
+            db.execute('INSERT INTO outgoing(id,ikey,body,target,platform,reply_id,seq,created,expires) VALUES(?,?,?,?,?,?,?,?,?)',
+                       (rid, key, text, target, platform, reply_id, seq, time.time(), expires))
             return self._message(db.execute('SELECT * FROM outgoing WHERE id=?', (rid,)).fetchone())
 
     def message(self, request_id):
@@ -215,10 +286,13 @@ class Store:
                 raise RelayError('idempotency_conflict', 409)
             return self._message(row) if row else None
 
-    def claim_message(self):
+    def claim_message(self, platform=None):
         with self.connect() as db:
             db.execute('BEGIN IMMEDIATE')
-            row = db.execute("SELECT * FROM outgoing WHERE state='queued' ORDER BY created,id LIMIT 1").fetchone()
+            if platform is None:
+                row = db.execute("SELECT * FROM outgoing WHERE state='queued' ORDER BY created,id LIMIT 1").fetchone()
+            else:
+                row = db.execute("SELECT * FROM outgoing WHERE state='queued' AND platform=? ORDER BY created,id LIMIT 1", (platform,)).fetchone()
             if row:
                 db.execute("UPDATE outgoing SET state='sending' WHERE id=?", (row['id'],))
                 return self._message(row)

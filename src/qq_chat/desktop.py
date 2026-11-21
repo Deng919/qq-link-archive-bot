@@ -35,6 +35,7 @@ class ChatDesktop:
         error=''
         try: settings,remember=load_settings(self.config_path)
         except ValueError as exc: settings,remember,error=ChatSettings(self.config_path.parent),False,str(exc)
+        self.identity_map=settings.identity_map
         self.remember=tk.BooleanVar(value=remember)
         self.notice=tk.StringVar(value=error or '直接发消息，AI会结合上下文理解用途并回应。')
         self.status=tk.StringVar(value='聊天模块：已停止'); self.qq=tk.StringVar(value='QQ：未检查')
@@ -79,7 +80,7 @@ class ChatDesktop:
         directory=Path(values.pop('data_dir')).expanduser().resolve()
         if directory.suffix.lower() in ('.sqlite','.json') or directory==self.config_path:
             raise ValueError('聊天数据目录必须填写目录路径')
-        settings=ChatSettings(directory,**values); settings.validate(credentials=False)
+        settings=ChatSettings(directory,identity_map=self.identity_map,**values); settings.validate(credentials=False)
         return settings
 
     def save(self):

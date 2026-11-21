@@ -11,7 +11,7 @@ import httpx
 from .state import ChatState
 from .emotion import decode_reply,memory_prompt
 INPUT_RULES = (
-    '先结合当前消息和同一用户的近期上下文理解用途，再自然回应。用途判断属于这一次回答，'
+    '先结合当前消息和同一用户的近期上下文理解用途，再自然回应。消息可能来自QQ或微信；用途判断属于这一次回答，'
     '无需唤醒词或聊天模式，也不要输出分类标签或固定收件回执。'
     '回复使用纯文本和自然换行，不使用Markdown排版；不要输出**、__等加粗或斜体标记、'
     '标题前缀、反引号或代码围栏。需要强调时用自然语言表达。'
@@ -114,7 +114,7 @@ class ChatWorker:
     def __init__(self,settings,emit):
         settings.validate()
         self.settings,self.emit=settings,emit
-        self.state=ChatState(settings.data_dir/'chat.sqlite')
+        self.state=ChatState(settings.data_dir/'chat.sqlite', identity_map=settings.identity_map)
         self.reply_seconds=240
 
     def notify_stats(self): self.emit('stats',self.state.stats())
@@ -136,7 +136,7 @@ class ChatWorker:
                     if status.get('stream_id')!=stream_id: raise ChatProblem('relay_stream_changed',pause=True)
                     self.emit('qq',status.get('qq','unknown'))
                     if status.get('recovery_gap'): self.emit('log','中转报告网关恢复缺口')
-                    if status.get('qq')!='online':
+                    if not status.get('online', status.get('qq')=='online'):
                         self.emit('state','waiting_qq'); await asyncio.sleep(2); continue
                     budget=status.get('reply_seconds',240)
                     if type(budget) is not int or not 1<=budget<=3600: raise ChatProblem('relay_invalid_status',pause=True)

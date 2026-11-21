@@ -4,7 +4,7 @@
 
 ## 使用
 
-保持QQ中转在线，双击根目录 `start-chat-desktop.vbs`，打开“QQ AI 聊天”。启动器优先使用 `dist/chat-0.10.0/QQCockpitChat/QQCockpitChat.exe`，无构建包时使用源码。后台实例已经运行时无需另开窗口。
+保持QQ中转在线，双击根目录 `start-chat-desktop.vbs`，打开“QQ AI 聊天”。启动器优先使用 `dist/chat-0.11.0/QQCockpitChat/QQCockpitChat.exe`，无构建包时使用源码。后台实例已经运行时无需另开窗口。
 
 在“连接配置”填写中转API地址与密钥、Cockpit地址与密钥、模型及角色提示词。默认中转地址 `http://127.0.0.1:17860`，Cockpit地址 `http://127.0.0.1:62406/v1`，模型默认值为 `gpt-6.1-sol`；实际值以配置为准。测试连接、保存，再到“运行状态”启动。勾选记住密钥时，用当前Windows用户的DPAPI加密保存。
 
@@ -70,4 +70,4 @@
 
 `check` 仅发送固定AI连接测试文字，不读取QQ消息。密钥可从加密配置读取或由 `QQ_CHAT_RELAY_KEY` / `COCKPIT_API_KEY` 环境变量提供；`QQ_CHAT_AI_URL` / `QQ_CHAT_MODEL` 可覆盖AI地址和模型。
 
-构建产物在 `dist/chat-0.10.0/QQCockpitChat/`，可重建缓存在 `D:\Cache\QQChatModule-20261105\package\0.10.0`。本轮临时验证材料放在 `D:\Cache\QQSemanticImage-20261107`。后台沿用原配置和无窗口运行方式，部署时只操作核实身份的本模块空闲进程。
+构建产物在 `dist/chat-0.11.0/QQCockpitChat/`，可重建缓存在 `D:\Cache\QQChatModule-20261105\package\0.10.0`。本轮临时验证材料放在 `D:\Cache\QQSemanticImage-20261107`。后台沿用原配置和无窗口运行方式，部署时只操作核实身份的本模块空闲进程。
