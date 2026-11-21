@@ -95,3 +95,7 @@ QQ发送使用官方upload_prepare → HTTPS PUT分片 → upload_part_finish �
 持钥模块处于同一本机信任域，模块之间不做数据隔离。诊断不包含原文、密钥或QQ响应正文；没有消费者注册、ACK或业务路由。
 
 微信主动发送须带 `platform: "wechat"`，回复从 `reply_to` 对应事件推导平台；默认主动平台仍为 QQ。状态新增 `wechat`（enabled/online/error）和聚合 `online`。微信允许名单、适配器 stream_id 和发送队列与 QQ 分开校验。详情见 [微信接入](wechat.md)。
+
+## QQ 小号平台
+
+SnowLuma 事件为 `platform: "qq_personal"`，与旧官方 `qq` 独立。回复由原事件路由，主动文字/文件须明确 `platform: "qq_personal"`。状态增加 `qq_personal`（enabled/online/error），聚合 online 包含此通道。只接白名单私聊；附件元信息和完整 raw 可读，未创建自动下载文件，不能把入站附件视为已有本地 file_id。账号绑定、最近100条接收窗口及 unknown 语义见 [QQ小号接入](personal-qq.md)。

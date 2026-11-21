@@ -19,6 +19,10 @@ class Settings:
     wechat_url: str = ''
     wechat_key: str = field(default='', repr=False)
     wechat_allowed: tuple[str, ...] = ()
+    personal_qq_url: str = ''
+    personal_qq_key: str = field(default='', repr=False)
+    personal_qq_account: str = ''
+    personal_qq_allowed: tuple[str, ...] = ()
 
     @property
     def db_path(self):
@@ -46,3 +50,10 @@ class Settings:
                 raise ValueError('微信适配器密钥需为24至256个可见ASCII字符')
         if not 1 <= self.file_limit <= 200 * 1024 * 1024 or self.file_quota < self.file_limit or self.event_bytes < 1024:
             raise ValueError('请检查文件大小、缓存配额及事件容量')
+        if self.personal_qq_url:
+            from .snowluma import validate_connection
+            validate_connection(self.personal_qq_url, self.personal_qq_key, require_key=require_wechat_key)
+            if (not self.personal_qq_account.isascii() or not self.personal_qq_account.isdigit()
+                    or not self.personal_qq_allowed or any(not isinstance(p, str) or not p.isascii()
+                    or not p.isdigit() or int(p) < 1 for p in self.personal_qq_allowed)):
+                raise ValueError('QQ小号需配置账号及允许的私聊联系人')

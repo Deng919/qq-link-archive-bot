@@ -178,7 +178,7 @@ class Store:
         if any(key not in event for key in required):
             raise RelayError('invalid_normalized_event')
         platform = event['platform']
-        if platform not in ('qq', 'wechat') or event['scene'] != 'c2c':
+        if platform not in ('qq', 'wechat', 'qq_personal') or event['scene'] != 'c2c':
             raise RelayError('invalid_normalized_event')
         if any(not isinstance(event[key], str) or not event[key]
                for key in ('account', 'sender', 'message_id')):
@@ -252,7 +252,7 @@ class Store:
                 'result': json.loads(row['result']), 'error': row['error'], 'created': row['created'], 'expires': row['expires']}
 
     def enqueue_message(self, key, body, target, reply_id, expires=0, *, platform='qq'):
-        if platform not in ('qq', 'wechat'):
+        if platform not in ('qq', 'wechat', 'qq_personal'):
             raise RelayError('invalid_platform')
         text = encode(body)
         with self.connect() as db:

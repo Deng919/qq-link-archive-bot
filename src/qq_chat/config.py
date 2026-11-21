@@ -19,7 +19,7 @@ def validate_identity_map(mapping):
     for item in mapping:
         if (not isinstance(item, dict) or set(item) != set(keys)
                 or any(not isinstance(item[k], str) or not item[k].strip() for k in keys)
-                or item['platform'] not in ('qq', 'wechat')):
+                or item['platform'] not in ('qq', 'wechat', 'qq_personal')):
             raise ValueError('逻辑用户映射格式无效')
         identity = tuple(item[k] for k in keys[:-1])
         if identity in identities:

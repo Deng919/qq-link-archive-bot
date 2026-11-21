@@ -30,6 +30,7 @@ class DesktopApp:
         except ValueError as exc:
             config, remember, error = Settings(self.config_path.parent), False, str(exc)
         self.wechat_allowed = config.wechat_allowed
+        self.personal_qq_config = {k:getattr(config,k) for k in ('personal_qq_url','personal_qq_key','personal_qq_account','personal_qq_allowed')}
         self.notice = tk.StringVar(value=error or '填写 QQ 凭据，启动后将绑定命令发给机器人。')
         self.remember = tk.BooleanVar(value=remember)
         self.pair = tk.BooleanVar(value=True)
@@ -100,7 +101,7 @@ class DesktopApp:
                 int(values['port']), tuple(v.strip() for v in values['allowed'].replace('\n',',').split(',') if v.strip()),
                 int(values['file_limit_mb'])*MIB, int(values['file_quota_mb'])*MIB, int(values['retention_days']),
                 int(values['event_mb'])*MIB, int(values['reply_seconds']),
-                values['wechat_url'], self.fields['wechat_key'].get(), self.wechat_allowed)
+                values['wechat_url'], self.fields['wechat_key'].get(), self.wechat_allowed, **self.personal_qq_config)
         except ValueError: raise ValueError('端口、容量、天数和有效期请填写整数') from None
         config.validate(qq=False)
         return config

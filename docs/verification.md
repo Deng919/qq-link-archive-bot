@@ -354,3 +354,27 @@ D:\CodexTools\python\Scripts\python.exe -m pytest -q --basetemp D:\Cache\WeChat-
 ### 能力边界
 
 微信仅支持绑定小号/联系人及精确DLL版本，原生单条文字限制4095 UTF-8字节。图片原图、文件正文分析、朋友圈尚未实现；接收链接不会自动抓取网页。旧桌面EXE未重建，不应保存新增配置；使用新启动入口。QQ Digest业务归档和MyCortex没有因本次改动自动接通。
+
+## 2026-11-21：SnowLuma QQ 小号与现有聊天共同记忆
+
+### 自动验证与审查
+
+新增 `tests/test_personal_qq.py` 14项：先复现配置/平台未接入失败，再实现；实机发现历史API去掉post_type/self_id后补失败用例；补充未记住密钥的配置恢复和附件URL过滤；独立审查复现多联系人游标跳过及默认sender绕过来源绑定，两个回归用例先失败后修复。游标现在不越过本轮查询开始时间，默认sender逐平台执行来源绑定检查。
+
+最终源码完整回归命令：
+
+```powershell
+D:\CodexTools\python\Scripts\python.exe -m pytest -q --basetemp D:\Cache\SnowLuma-Unified-QQ-20261121\release-pytest -o cache_dir=D:\Cache\SnowLuma-Unified-QQ-20261121\pytest-cache
+```
+
+结果：336 passed，32 subtests passed，212.08秒。覆盖旧QQ/微信行为、小号入站去重和过滤、账号切换、三平台共同记忆及主动文件平台、模糊发送回执和不重试、配置加密与桌面保存、历史窗口缺口、附件元信息以及审查发现的两处恢复问题。`git diff --check` 通过。
+
+审查复核相关专项33 passed，并独立验证早读联系人期间到达的消息下一轮能读到、重启恢复与去重，以及来源不一致/未就绪/来源报错时默认sender保持queued、不发HTTP请求。两项Important已关闭，未发现新增Important。审查未读私人配置或真实消息。
+
+### 部署和真实验证
+
+- 更新 `D:\Apps\QQWeChatBot-2026-11-21` 源码副本；核实解释器/模块/私人配置且pending为0后，仅重启中转与聊天的wrapper/worker。微信原生桥、QQ客户端、Cockpit和Codex未重启。启动成功，部署Python源码逐文件与工作区一致。
+- SnowLuma仅载入已确认的小号，OneBot正式HTTP接口核对账号。用户真实测试私聊确认联系人，加入原identity_map；加入前后turns/emotions内容摘要完全一致，原官方QQ锚点保留。只有该明确测试消息的时间被设为首次接入验收起点，正常全新部署仍从当前时间开始。
+- 真实链路“小号私聊→中转规范化事件→原聊天worker/Cockpit→小号回复”完成；chat job与中转收据均sent，服务器私聊历史回读确认新回复正文与接收目标一致，成功任务归属原共同记忆锚点。持续观察只产生1条入站和1条sent回复，没有重复答复；官方QQ、小号、微信均在线。
+- 私人配置/历史仍保留原数据目录。本轮缓存和升级前备份在 `D:\Cache\SnowLuma-Unified-QQ-20261121`，限制当前用户与SYSTEM；`live-verification.json`仅记录布尔结果。新增账号标识、token和正文未写入项目文档或Git。
+- 本轮真实验收为文字；小号文件/图片发送已实现，主动文件来源路由有合成验证，真实小号媒体送达待用户后续请求。最近100条轮询窗口越界会暂停；不支持群聊自动回复、链接抓取、附件正文分析或QQ Digest业务归档。运行依赖见 [QQ小号接入](personal-qq.md)。

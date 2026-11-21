@@ -125,7 +125,7 @@ class ChatState:
 
     def prepare(self,event):
         platform=event.get('platform','qq')
-        if (platform not in ('qq','wechat')
+        if (platform not in ('qq','wechat','qq_personal')
                 or any(not isinstance(event.get(k),str) or not event[k].strip() for k in ('account','scene','sender'))):
             raise ValueError('中转事件身份字段无效')
         minimal={k:event.get(k) for k in ('event_id','account','scene','sender','content','timestamp','received_at')}
@@ -200,7 +200,7 @@ class ChatState:
             value={'type':'file','file_id':file_id}
             if event.get('chat_delivery')=='proactive-image-v1':
                 value.update(mode='proactive',target=event['sender'])
-                if event.get('platform')=='wechat': value['platform']='wechat'
+                if event.get('platform') in ('wechat','qq_personal'): value['platform']=event['platform']
             else:
                 value['reply_to']=eid
             stream_id=self._get(db,'stream_id')

@@ -12,6 +12,7 @@ from .qq import QQClient, Gateway, QQError
 from .service import Relay
 from .store import RelayError
 from .wechat import HttpWeChatProvider
+from .snowluma import SnowLumaProvider
 
 @contextmanager
 def instance_lock(path: Path):
@@ -141,9 +142,11 @@ class Runtime:
         qq = self.qq_factory(settings.app_id, settings.app_secret)
         runner = None
         wechat = None
+        personal = None
         try:
             wechat = HttpWeChatProvider(settings.wechat_url, settings.wechat_key) if settings.wechat_url else None
-            self._relay = Relay(settings, qq, wechat=wechat)
+            personal = SnowLumaProvider(settings) if settings.personal_qq_url else None
+            self._relay = Relay(settings, qq, wechat=wechat, personal_qq=personal)
             self._relay.store.recover()
             self._relay.files.recover()
             self._relay.files.cleanup()
@@ -163,12 +166,14 @@ class Runtime:
                 coroutines = [self.gateway_factory(qq, self._relay, on_status=on_status).run(),
                     self._relay.sender('qq'), self._relay.file_worker(), self._relay.maintenance(), self._watch()]
                 if wechat is not None: coroutines.extend([self._relay.wechat_pump(),self._relay.sender('wechat')])
+                if personal is not None: coroutines.extend([self._relay.personal_qq_pump(),self._relay.sender('qq_personal')])
                 tasks = [group.create_task(coro) for coro in coroutines]
                 await self._stop_async.wait()
                 for task in tasks: task.cancel()
         finally:
             if runner: await runner.cleanup()
             if wechat is not None: await wechat.close()
+            if personal is not None: await personal.close()
             await qq.close()
 
 
