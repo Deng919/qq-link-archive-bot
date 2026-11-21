@@ -378,3 +378,29 @@ D:\CodexTools\python\Scripts\python.exe -m pytest -q --basetemp D:\Cache\SnowLum
 - 真实链路“小号私聊→中转规范化事件→原聊天worker/Cockpit→小号回复”完成；chat job与中转收据均sent，服务器私聊历史回读确认新回复正文与接收目标一致，成功任务归属原共同记忆锚点。持续观察只产生1条入站和1条sent回复，没有重复答复；官方QQ、小号、微信均在线。
 - 私人配置/历史仍保留原数据目录。本轮缓存和升级前备份在 `D:\Cache\SnowLuma-Unified-QQ-20261121`，限制当前用户与SYSTEM；`live-verification.json`仅记录布尔结果。新增账号标识、token和正文未写入项目文档或Git。
 - 本轮真实验收为文字；小号文件/图片发送已实现，主动文件来源路由有合成验证，真实小号媒体送达待用户后续请求。最近100条轮询窗口越界会暂停；不支持群聊自动回复、链接抓取、附件正文分析或QQ Digest业务归档。运行依赖见 [QQ小号接入](personal-qq.md)。
+
+## 2026-11-21：独立微信群本地只读归档
+
+### 实现与自动验证
+
+新增 `wechat_native/archive.py`、独立启动脚本及13项归档测试，复用现有 ReceiveAdapter；未修改现有私聊接收、发送或自动聊天行为。首次只读内存初始化经用户授权，正式运行 FileOnlyDB 仅使用绑定账号与 DPAPI 材料。
+
+测试先观察模块缺失失败，再实现文件读取和归档；复现上游 WAL 跳过溢出页及未提交帧的问题后，实现当前采集器自己的 WAL 校验/合并。审查发现归一化可能丢弃不可解码正文，先以真实转换器复现原始字段缺失，再保存原始 message_content 并用 base64 保留二进制。修复后复核无剩余 Important。
+
+最终命令：
+
+```powershell
+D:\CodexTools\python\Scripts\python.exe -m pytest tests/test_wechat_archive.py tests/test_wechat_receive.py tests/test_wechat_bridge.py tests/test_relay_wechat_recovery.py -q --basetemp D:\Cache\WeChat-GroupArchive-20261121\pytest-final -o cache_dir=D:\Cache\WeChat-GroupArchive-20261121\pytest-cache
+```
+
+结果：50 passed、32 subtests passed，4.86秒。覆盖只采目标群、历史与增量、重复/重新打开、跨分片发送者、sink失败时归档/游标回滚、原始卡片与二进制字段、账号/群/目录绑定、缺密钥禁止读内存、新分片离线派生或暂停、源变化/WAL失败拒绝及WAL已提交溢出页。此次为微信专项回归，没有重跑此前336项完整套件。
+
+### 真实本机验证与部署
+
+- 已核对用户指定账号和唯一群；第一次历史读取1722条，与源表COUNT一致；两次读取之间增加3条，最终归档1725条。最终逐条检查所有1725条的原始message_content均与源表一致，SQLite quick_check=ok。电脑现存记录时间范围为2026-11-11至2026-11-21，不代表手机全部历史。
+- 重复轮询与重新打开增量均为0；先执行once保存500条，再由另一个后台进程恢复其余记录。正文修复后，只停止核实模块/配置属于本次采集器的两个Python进程，保留旧库为私人目录的 `archive-before-raw-preservation.sqlite`，从源重建并重新启动；最终心跳为running，进程模块/配置和存活均核对通过。
+- 正式读取验证时将OpenProcess和ReadProcessMemory替换为遇调用即失败，仍能读取目标群；拦截Python文件打开检查源目录写模式，源读取9次、写入0次。没有调用发送接口、注入、抓链接、AI或MyCortex。
+- 部署代码 `D:\Apps\QQWeChatBot-2026-11-21\src\qq_relay\wechat_native\archive.py` 与工作区一致；配置/DPAPI材料/归档在原项目 `data/wechat-group-archive`，限制当前用户与SYSTEM；日志在 `D:\Cache\QQWeChatBot\logs`。只取得逐库密钥，主材料未取得，新分片无密钥时会暂停。
+- 脱敏验证在 `D:\Cache\WeChat-GroupArchive-20261121\live-verification-final.json`；原始试验包含私人缓存且已限制权限，不进入Git。独立审查合成材料位于 `D:\Cache\wechat-archive-review-20261121`。
+
+范围：仅独立本地归档；QQ Digest界面/摘要和MyCortex尚未接入。没有新增开机启动，也没有保证游标前迟到插入或旧消息编辑的自动回补。运行与恢复见 [归档文档](wechat-group-archive.md)。
