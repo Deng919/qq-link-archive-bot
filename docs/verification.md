@@ -404,3 +404,7 @@ D:\CodexTools\python\Scripts\python.exe -m pytest tests/test_wechat_archive.py t
 - 脱敏验证在 `D:\Cache\WeChat-GroupArchive-20261121\live-verification-final.json`；原始试验包含私人缓存且已限制权限，不进入Git。独立审查合成材料位于 `D:\Cache\wechat-archive-review-20261121`。
 
 范围：仅独立本地归档；QQ Digest界面/摘要和MyCortex尚未接入。没有新增开机启动，也没有保证游标前迟到插入或旧消息编辑的自动回补。运行与恢复见 [归档文档](wechat-group-archive.md)。
+
+### 同日调整采集间隔
+
+按用户反馈将空闲轮询和快照失败重试间隔从5秒调整为60秒，积压满批仍连续读取。归档专项13 passed（0.36秒）；核对本次采集进程后更新部署并重启，心跳为running、poll_seconds=60，原归档和游标保留。本次未重跑此前50项专项回归。

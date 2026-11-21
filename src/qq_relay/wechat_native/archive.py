@@ -21,6 +21,8 @@ import time
 from .database import WeChatDB, _decrypt_page, _protect_key_cache, _unprotect_key_cache
 from .receive import ReceiveAdapter
 
+POLL_SECONDS = 60
+
 
 def _outside(source, destination):
     if Path(source).resolve() in (Path(destination).resolve(), *Path(destination).resolve().parents):
@@ -269,7 +271,7 @@ def _instance_lock(path):
 
 
 def _write_status(directory, **fields):
-    fields.update(updated_at=datetime.now(timezone.utc).isoformat(), pid=os.getpid())
+    fields.update(updated_at=datetime.now(timezone.utc).isoformat(), pid=os.getpid(), poll_seconds=POLL_SECONDS)
     path = directory / 'status.json'
     temporary = directory / 'status.json.tmp'
     temporary.write_text(json.dumps(fields, ensure_ascii=False), encoding='utf-8')
@@ -315,14 +317,14 @@ def main(argv=None):
                             print(json.dumps({'added': count, 'total': total}))
                             return 0
                         if count < 500:
-                            time.sleep(5)
+                            time.sleep(POLL_SECONDS)
                     except RuntimeError as exc:
                         if str(exc) != 'snapshot_incomplete':
                             raise
                         _write_status(directory, state='retrying', error='snapshot_incomplete', memory_reads=False, sends=False)
                         if args.command == 'once':
                             raise
-                        time.sleep(5)
+                        time.sleep(POLL_SECONDS)
             except Exception as exc:
                 allowed = {'keys_unavailable', 'account_binding_changed', 'group_binding_changed',
                            'archive_binding_changed', 'snapshot_incomplete', 'memory_read_disabled'}
