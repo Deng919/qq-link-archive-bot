@@ -8,7 +8,7 @@
 
 这条采集路径独立于现有 QQ/微信自动私聊。2026-11-22已在相邻 QQ Digest 以负数内部关系键和独立微信来源绑定接入，可在原群聊、查找、摘要、候选审核和收藏流程整理。原生字符串标识仍单独保留，不冒充QQ号；Digest仅只读本归档，不访问微信进程或密钥。MyCortex自动保存默认关闭。
 
-界面入口：`D:\Desktop\QQ Digest.lnk`，新版程序 `D:\Apps\QQDigestDesktop-2026-12-01-SourceHealth-Release\QQDigestDesktop.exe`。Digest按原同步间隔导入（默认10分钟），本采集器仍每60秒运行；打开Digest后可在“群聊”选择微信来源，也可手动更新消息。完整接入约定见相邻项目 `docs/wechat-sources.md`。
+界面入口：`D:\Desktop\QQ Digest.lnk`，新版程序 `D:\Apps\QQDigestDesktop-2026-12-01-MediaGuard-Release\QQDigestDesktop.exe`。Digest按原同步间隔导入（默认10分钟），本采集器仍每60秒运行；打开Digest后可在“群聊”选择微信来源，也可手动更新消息。完整接入约定见相邻项目 `docs/wechat-sources.md`。
 
 ## 名称与读取提醒
 
@@ -70,3 +70,5 @@ ReceiveAdapter 的去重身份为群/分片/local_id，游标为每分片 `(sort
 只采集电脑已经同步到本地的记录，不能补齐手机独有历史。当前游标假设分片消息顺序追加；游标之前的迟到插入或旧记录编辑不自动回补。解密副本包含完整所需消息分片，最终归档仅查询指定群，不上传这些副本。
 
 本轮真实历史、运行期新增消息、重复/重新打开及只读检查见 [验证记录](verification.md)。
+
+消费端已把确认的纯媒体协议表示为明确未读取占位，带说明/转写或未验证字段保留原文；上游本归档仍保存原始XML与原生定位，不做媒体内容识别。消费端表示修正与源读取解密是不同阶段，详见相邻Digest的本轮验证记录。
