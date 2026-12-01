@@ -182,6 +182,33 @@ class FileOnlyDB(WeChatDB):
         finally:
             conn.close()
 
+    def get_sender_names(self, senders):
+        """Resolve only requested senders from this account's contact snapshot.
+
+        One connection per batch, never one decryption/open per message.
+        Group-specific aliases are not inferred from unverified member blobs.
+        """
+        senders = sorted({sender for sender in senders if sender})
+        if not senders:
+            return {}
+        conn = self._contact_conn()
+        if conn is None:
+            raise RuntimeError('snapshot_incomplete')
+        try:
+            names = {}
+            for offset in range(0, len(senders), 500):
+                batch = senders[offset:offset + 500]
+                placeholders = ','.join('?' for _ in batch)
+                for sender, remark, nickname in conn.execute(
+                        f'SELECT username,remark,nick_name FROM contact WHERE username IN ({placeholders})', batch):
+                    name = next((value.strip() for value in (remark, nickname)
+                                 if isinstance(value, str) and value.strip()), '')
+                    if name:
+                        names[sender] = name
+            return names
+        finally:
+            conn.close()
+
     def _msg_row_to_dict(self, row, maps=None):
         result = WeChatDB._msg_row_to_dict(self, row, maps)
         # Normalization may replace undecodable data with a type placeholder.
@@ -227,6 +254,9 @@ class GroupArchive:
                     message_type TEXT NOT NULL, content TEXT NOT NULL, raw_json TEXT NOT NULL,
                     collected_at TEXT NOT NULL, PRIMARY KEY(platform,group_id,shard,local_id))''')
                 self.connection.execute('CREATE INDEX IF NOT EXISTS archive_time ON archive_messages(create_time)')
+                self.connection.execute('''CREATE TABLE IF NOT EXISTS archive_sender_names (
+                    group_id TEXT NOT NULL, sender_id TEXT NOT NULL, display_name TEXT NOT NULL,
+                    PRIMARY KEY(group_id,sender_id))''')
         except BaseException:
             self.close()
             raise
@@ -243,6 +273,14 @@ class GroupArchive:
                     'wechat', self.group_id, row['shard'], row['local_id'], str(row.get('server_id') or ''),
                     row.get('sender_username') or '', row['create_time'], row['sort_seq'], row['type'],
                     row.get('content') or '', json.dumps(row, ensure_ascii=False, default=_json_default), now))
+            # Include existing senders so an idle poll also refreshes old names.
+            senders = [row[0] for row in connection.execute(
+                "SELECT DISTINCT sender_id FROM archive_messages WHERE platform='wechat' AND group_id=? AND sender_id<>''",
+                (self.group_id,))]
+            names = self.db.get_sender_names(senders)
+            connection.execute('DELETE FROM archive_sender_names WHERE group_id=?', (self.group_id,))
+            connection.executemany('INSERT INTO archive_sender_names VALUES(?,?,?)',
+                                   [(self.group_id, sender, name) for sender, name in names.items()])
         return len(self.receiver.poll(self.group_id, limit=limit, include_history=True, sink=deliver))
 
     def close(self):
@@ -271,8 +309,23 @@ def _instance_lock(path):
 
 
 def _write_status(directory, **fields):
-    fields.update(updated_at=datetime.now(timezone.utc).isoformat(), pid=os.getpid(), poll_seconds=POLL_SECONDS)
     path = directory / 'status.json'
+    now = datetime.now(timezone.utc).isoformat()
+    last_success = None
+    if fields.get('state') in ('running', 'idle'):
+        last_success = now
+    else:
+        try:
+            previous = json.loads(path.read_text(encoding='utf-8'))
+            if isinstance(previous, dict):
+                candidate = previous.get('last_success_at')
+                if not candidate and previous.get('state') in ('running', 'idle'):
+                    candidate = previous.get('updated_at')
+                if isinstance(candidate, str) and datetime.fromisoformat(candidate).tzinfo is not None:
+                    last_success = candidate
+        except (OSError, ValueError):
+            pass
+    fields.update(updated_at=now, last_success_at=last_success, pid=os.getpid(), poll_seconds=POLL_SECONDS)
     temporary = directory / 'status.json.tmp'
     temporary.write_text(json.dumps(fields, ensure_ascii=False), encoding='utf-8')
     os.replace(temporary, path)

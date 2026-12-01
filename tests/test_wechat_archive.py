@@ -9,10 +9,33 @@ from unittest.mock import patch
 import pytest
 
 from qq_relay.wechat_native import database
-from qq_relay.wechat_native.archive import FileOnlyDB, GroupArchive
+from qq_relay.wechat_native.archive import FileOnlyDB, GroupArchive, _write_status
 from test_wechat_receive import SQLiteDBDouble
 
 GROUP = 'synthetic@chatroom'
+
+
+def test_status_preserves_last_success_across_failures_and_legacy_files(tmp_path):
+    path = tmp_path / 'status.json'
+    for state in ('running', 'idle'):
+        _write_status(tmp_path, state=state)
+        success = json.loads(path.read_text(encoding='utf-8'))
+        assert success['last_success_at'] == success['updated_at']
+        for failed in ('paused', 'retrying'):
+            _write_status(tmp_path, state=failed)
+            assert json.loads(path.read_text(encoding='utf-8'))['last_success_at'] == success['updated_at']
+        # Previous versions wrote only updated_at for successful polls.
+        path.write_text(json.dumps({'state': state, 'updated_at': '2026-12-01T01:02:03+00:00'}))
+        _write_status(tmp_path, state='paused')
+        assert json.loads(path.read_text(encoding='utf-8'))['last_success_at'] == '2026-12-01T01:02:03+00:00'
+    for previous in ('broken json', '[]', '{"state":"paused","updated_at":"2026-12-01T01:02:03+00:00"}',
+                     '{"last_success_at":"invalid timestamp"}'):
+        path.write_text(previous)
+        _write_status(tmp_path, state='retrying')
+        assert json.loads(path.read_text(encoding='utf-8'))['last_success_at'] is None
+    path.unlink()
+    _write_status(tmp_path, state='paused')
+    assert json.loads(path.read_text(encoding='utf-8'))['last_success_at'] is None
 
 
 class GroupDB(SQLiteDBDouble):
@@ -20,6 +43,19 @@ class GroupDB(SQLiteDBDouble):
         super().__init__()
         self.owner = 'synthetic-self'
         self.add_shard('a.db')
+        self.contacts = {}
+        self.contact_reads = 0
+
+    def get_sender_names(self, senders):
+        return FileOnlyDB.get_sender_names(self, senders)
+
+    def _contact_conn(self):
+        self.contact_reads += 1
+        conn = sqlite3.connect(':memory:')
+        conn.execute('CREATE TABLE contact(username TEXT,remark TEXT,nick_name TEXT)')
+        conn.executemany('INSERT INTO contact VALUES(?,?,?)',
+                         [(sender, *names) for sender, names in self.contacts.items()])
+        return conn
 
     def get_self_info(self):
         return {'username': self.owner, 'nick_name': 'Synthetic'}
@@ -58,6 +94,80 @@ def test_history_increment_restart_and_shard_sender(db, tmp_path):
     assert all(r['platform'] == 'wechat' and r['group_id'] == GROUP for r in rows)
     assert set(db.queries) == {GROUP}
     archive.close()
+
+
+def test_sender_names_only_include_actual_senders_and_refresh_without_new_messages(db, tmp_path):
+    db.contacts = {'sender-a.db': (' Synthetic remark ', 'Synthetic nickname'),
+                   'sender-b.db': ('  ', ' Synthetic second '),
+                   'unrelated-contact': ('Unrelated', 'Unused')}
+    db.add('a.db', 1, 1)
+    db.add('a.db', 2, 2)
+    db.add_shard('b.db')
+    db.add('b.db', 1, 1)
+    archive = GroupArchive(db, GROUP, tmp_path / 'archive.sqlite')
+    try:
+        assert archive.poll() == 3
+        assert db.contact_reads == 1
+        names = [tuple(r) for r in archive.connection.execute(
+            'SELECT group_id,sender_id,display_name FROM archive_sender_names ORDER BY sender_id')]
+        assert names == [(GROUP, 'sender-a.db', 'Synthetic remark'),
+                         (GROUP, 'sender-b.db', 'Synthetic second')]
+        db.contacts['sender-a.db'] = (None, 'Updated nickname')
+        db.contacts['sender-b.db'] = (' ', None)
+        assert archive.poll() == 0
+        assert db.contact_reads == 2
+        assert [tuple(r) for r in archive.connection.execute(
+            'SELECT sender_id,display_name FROM archive_sender_names')] == [
+                ('sender-a.db', 'Updated nickname')]
+        assert archive.connection.execute('SELECT COUNT(*) FROM archive_messages').fetchone()[0] == 3
+    finally:
+        archive.close()
+
+
+def test_contact_snapshot_failure_rolls_back_messages_names_and_cursors(db, tmp_path):
+    db.add('a.db', 1, 1)
+    archive = GroupArchive(db, GROUP, tmp_path / 'archive.sqlite')
+    try:
+        with patch.object(db, '_contact_conn', return_value=None):
+            with pytest.raises(RuntimeError, match='snapshot_incomplete'):
+                archive.poll()
+        for table in ('archive_messages', 'archive_sender_names', 'cursors', 'seen'):
+            assert archive.connection.execute(f'SELECT COUNT(*) FROM {table}').fetchone()[0] == 0
+        db.contacts['sender-a.db'] = ('', 'Synthetic')
+        assert archive.poll() == 1
+    finally:
+        archive.close()
+
+
+def test_contact_names_batch_queries_and_empty_senders(db):
+    db.contacts = {f'sender-{i}': ('', f'Synthetic {i}') for i in range(1100)}
+    assert db.get_sender_names([]) == {}
+    assert db.contact_reads == 0
+    names = db.get_sender_names(list(db.contacts) + ['missing', ''])
+    assert len(names) == 1100 and names['sender-1000'] == 'Synthetic 1000'
+    assert db.contact_reads == 1
+
+
+def test_old_archive_without_names_table_refreshes_existing_senders_on_reopen(db, tmp_path):
+    path = tmp_path / 'archive.sqlite'
+    db.add('a.db', 1, 1)
+    archive = GroupArchive(db, GROUP, path)
+    assert archive.poll() == 1
+    binding = archive.connection.execute('SELECT sha256 FROM binding').fetchone()[0]
+    archive.connection.execute('DROP TABLE archive_sender_names')
+    archive.connection.commit()
+    archive.close()
+    db.contacts['sender-a.db'] = ('', 'Synthetic nickname')
+    archive = GroupArchive(db, GROUP, path)
+    try:
+        assert archive.poll() == 0
+        assert [tuple(row) for row in archive.connection.execute(
+            'SELECT group_id,sender_id,display_name FROM archive_sender_names')] == [
+                (GROUP, 'sender-a.db', 'Synthetic nickname')]
+        assert archive.connection.execute('SELECT sha256 FROM binding').fetchone()[0] == binding
+        assert archive.connection.execute('SELECT COUNT(*) FROM archive_messages').fetchone()[0] == 1
+    finally:
+        archive.close()
 
 
 def test_failed_archive_transaction_retries_without_loss(db, tmp_path):

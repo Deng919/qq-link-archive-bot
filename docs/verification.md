@@ -429,3 +429,12 @@ D:\CodexTools\python\Scripts\python.exe -m pytest tests/test_wechat_archive.py t
 真实导入1731条、重复新增0条，源/目标数量一致，原QQ消息与备份逐条摘要一致。原Cockpit对162条真实微信消息生成1份范围摘要和1条候选，31个引文ID全部属于该群；较大日期首次分段后遇到502未发布报告。本轮未提交真实内容到MyCortex。相邻170项回归、最终14项微信专项及独立Chromium桌面/窄屏验证通过；这些是相邻项目测试，未当作本仓库测试。
 
 桌面入口 `D:\Desktop\QQ Digest.lnk` 已切换到 `D:\Apps\QQDigestDesktop-2026-11-22-WeChat-Release\QQDigestDesktop.exe`。真实安装包健康、群列表、范围预览及报告读取通过。完整验证、边界和脱敏缓存见相邻项目 `docs/verification-wechat-2026-11-22.md`；采集器仍60秒、Digest导入默认10分钟。
+
+
+## 2026-12-01：微信昵称与来源状态
+
+- 新增FileOnlyDB批量联系人名称读取与`archive_sender_names`本群映射；备注优先昵称，无法取得则原生标识。空闲轮询可刷新旧名，联系人读取失败时消息/映射/游标一起回滚；源成功时间在暂停/重试后保留。
+- 合成测试先复现缺失映射/历史回填/状态时间，再验证。父进程最终`tests/test_wechat_archive.py`18 passed（0.73秒），固定解释器`D:\CodexTools\python\Scripts\python.exe`，JUnit在`D:\Cache\QQDigest-WeChatNames-20261201\parent-final.xml`。代理此前358项/32subtests属于本轮代理的较宽回归，不能当父进程另跑完整仓库。
+- 真机用原DPAPI材料解密联系人字段，101个实际发送者均有本地名字。仅替换D盘部署的archive.py，并重启核实模块/配置的微信归档进程；其他客户端、桥、中转、聊天、Cockpit和Codex未重启。source状态running且记录last_success_at。
+- 相邻Digest通过只读新映射及重复ingest回填11043条：去重11011、新增32，10976条显示名称；之前11011条的身份/正文/时间hash一致。没有输出昵称/账号/聊天正文，也没有发送微信或QQ测试消息。
+- 相邻Digest新增来源健康API、持续警示和去重弹窗，QQ实际刷新成败事件、微信源心跳和最后成功时间用于诊断，旧缓存重复导入不掩盖停更；不自动提取新密钥或换读取规则。其最终测试、浏览器、构建和数据补全结果以相邻`docs/verification-source-health-2026-12-01.md`为准，不把相邻测试合计为本仓库测试。
