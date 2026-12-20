@@ -49,7 +49,7 @@
 & 'D:\Apps\QQWeChatBot-2026-11-21\start-wechat-archive.ps1' -Config 'D:\Desktop\AI\qq-link-archive-bot\data\wechat-group-archive\config.json'
 ```
 
-同一归档库只允许一个采集实例；第二个实例拒绝启动。没有新增 Windows 开机启动项。后台退出后可用此命令重新启动，游标和归档原位恢复。检查 `status.json` 的更新时间与进程存活情况，旧心跳不能代表仍在采集。
+同一归档库只允许一个采集实例；第二个实例拒绝启动。当前用户已登记 Windows 登录启动项 QQWeChatGroupArchive，会在登录时调用上述脚本。后台退出后可用此命令重新启动，游标和归档原位恢复。检查 `status.json` 的更新时间与进程存活情况，旧心跳不能代表仍在采集。
 
 从源码或部署目录运行 CLI（PYTHONPATH 指向对应 src 和可选 deps）：
 
